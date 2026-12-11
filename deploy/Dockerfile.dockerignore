@@ -1,0 +1,8 @@
+# Build-Kontext für `docker build -f deploy/Dockerfile .` (Wurzel des Repositories). Alles verboten, dann die Ausnahmen.
+**
+!gateway/**
+!pii/**
+!deploy/requirements.lock
+!deploy/healthcheck.py
+**/__pycache__
+**/*.pyc

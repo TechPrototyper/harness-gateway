@@ -1,0 +1,20 @@
+# ClusterIP: Das Gateway bekommt keine neue Adresse außerhalb des Clusters. Eine LoadBalancer-Adresse für Clients auf
+# anderen Rechnern wäre eine Entscheidung der eigenen Umgebung (IP-Pool) und ist NICHT Teil dieser Kustomization.
+apiVersion: v1
+kind: Service
+metadata:
+  name: harness-gateway
+  namespace: llm
+  labels:
+    app: harness-gateway
+    app.kubernetes.io/name: harness-gateway
+spec:
+  type: ClusterIP
+  selector:
+    app: harness-gateway
+  ports:
+    # Chat, Durchleitung /v1/* und die Metriken (/_gw/metrics) liegen auf demselben Port.
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

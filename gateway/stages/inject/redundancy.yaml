@@ -1,0 +1,65 @@
+# Schwellen der Redundanzprüfung (DESIGN.md (c), "Die Redundanzprüfung"; AP-09).
+#
+# Regeln für diese Datei:
+#   * Alle Schwellen stehen hier und nirgends im Code. Der Lader (redundancy.py) prüft jede Zahl und lehnt
+#     unbekannte Schlüssel ab.
+#   * `status: startwerte` heißt: die Zahlen sind die Startwerte aus dem Entwurf (R1 0,60/0,20, R2
+#     0,82/0,65) und die Zahlen, die der Harness-Selbsttest mit der Attrappe stützt. Sie sind NICHT an echten
+#     Einbettungen und einem echten beschrifteten Satz kalibriert. Erst `eval/inject/calibrate.py` mit dem
+#     echten Einbettungsdienst setzt `status: kalibriert` (siehe docs/redundanz-kalibrierung.md).
+#   * Der Standardentscheid in der Grauzone ist "injizieren" und steht bewusst nicht in dieser Datei: ein
+#     überflüssiger Block kostet Token, ein fälschlich unterdrückter die Antwortqualität.
+#   * Nichts hier ist eine Grenze für Generierung, Lesezeit oder Client (kein Token-Cap, kein Timeout).
+
+version: 1
+status: startwerte
+calibrated_on: null
+
+# R1: IDF-gewichtete Abdeckung der informativen Terme des Chunks durch den Kontext.
+r1:
+  redundant_at: 0.60        # Abdeckung >= : redundant
+  new_at: 0.20              # Abdeckung <= : neu; dazwischen weiter zu R2
+  min_idf: 3.0              # ein Wort ist informativ ab diesem IDF (ln(N/df)); Stoppwörter nie
+  unknown_idf: 6.0          # Gewicht eines Worts, das im IDF-Index fehlt (kommt im Korpus nicht vor)
+  number_weight: 5.0        # Gewicht einer Zahl
+  citation_weight: 8.0      # Gewicht eines Normzitats, Aktenzeichens oder ECLI im Chunk
+  min_terms: 4              # weniger informative Terme: R1 kann nicht entscheiden (weiter zu R2)
+  fallback_min_chars: 5     # ohne IDF-Tabelle: Wörter ab dieser Länge, Gewicht 1
+  # Wörtliche Übernahme: längste gemeinsame Wortfolge zwischen Chunk und Kontext.
+  verbatim_shingle_words: 5
+  verbatim_min_words: 10    # mindestens so viele Wörter am Stück
+  verbatim_share: 0.50      # und mindestens dieser Anteil der Chunk-Wörter
+
+# R2: höchste Kosinus-Ähnlichkeit zwischen Chunk-Vektor und Kontextfenstern.
+r2:
+  redundant_at: 0.82
+  new_at: 0.65
+  # Fenster um 200 Token mit halber Überlappung. Ein Wort zählt tokens_per_word Token (Schätzung).
+  window_tokens: 200
+  tokens_per_word: 1.3
+  overlap: 0.5
+  min_window_words: 5       # Nachrichten mit weniger Wörtern bekommen kein Fenster
+  cache_entries: 8192       # Einträge des Einbettungs-Caches (Inhalts-Hash); keine Grenze für Text
+
+# R3: Kreuzencoder auf (Kontextfenster, Chunk), nur wenn ein Reranker angeschlossen ist.
+r3:
+  enabled: false
+  redundant_at: 0.50        # Reranker-Wert >= : redundant. Der Wertebereich ist modellabhängig.
+
+# Der Client bringt schon Retrieval mit (DESIGN.md (c)).
+client_retrieval:
+  enabled: true
+  r1_redundant_delta: -0.10 # R1-Schwelle "redundant" sinkt um diesen Betrag
+  # Der Entwurf sieht vor, Quellen derselben Klasse zu überspringen. Das steht hier auf false: Im
+  # Harness-Selbsttest unterdrückt die Regel jeden Chunk eines neuen Themas, sobald irgendein Rechts- oder
+  # Wissenswerkzeug im Kontext lief (14 von 168 Chunks, T4-Grenze 5 %). Die gesenkte R1-Schwelle bleibt.
+  # Zurückstellen auf true erst mit Messung am echten Satz (docs/redundanz-kalibrierung.md, Abweichung 1).
+  skip_same_class: false
+  # Werkzeugnamen (Regex), deren Ergebnisse als Retrieval des Clients gelten, und die Klassen dazu.
+  tools:
+    - match: "(?i)(recht|gesetz|norm|urteil|kommentar|wiki|wissen|knowledge|retriev|statute|case_?law|law_?lookup)"
+      classes: [lokal-offen]
+  # Erkennbare RAG-Blöcke in System- oder Nutzer-Nachrichten (Regex, mehrzeilig).
+  blocks:
+    - match: '(?im)^\s*(\[(quellen|kontext|context|dokumente|sources)\]|<(context|documents?|sources?|retrieved[^>]*)>)'
+      classes: [lokal-offen]

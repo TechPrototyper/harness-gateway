@@ -1,0 +1,32 @@
+# Configuration of the GEPA pilot (docs/gepa-pilot.md, section 6). Copy it, fill in the model names of the cluster, keep
+# the copy out of the repository if it names hosts. The key file stays outside the repository (~/.config/harness-gateway/secrets/).
+version: 1
+
+models:
+  # Allow-list of LOCAL models behind LiteLLM. Anything not listed here is refused, and so is every name with a cloud prefix.
+  allowed: [gpu-a]
+  task: gpu-a          # the model whose prompt is optimised (it answers the items)
+  reflection: gpu-a    # the model that proposes new texts; also local, never a cloud model
+
+request:
+  task_temperature: 0.0
+  reflection_temperature: 0.7
+  # fields that go into every request body as they are (no token limit, the harness refuses one)
+  task_extra:
+    chat_template_kwargs: {reasoning_effort: low}
+  reflection_extra:
+    chat_template_kwargs: {enable_thinking: true}
+
+gepa:
+  seed: 0
+  reflection_minibatch_size: 4
+  candidate_selection_strategy: pareto
+  workers: 2                      # parallel requests; the two RTX cards also serve other users
+  # Budget in metric calls (one call = one item evaluated once). The only stop rule besides the stop file.
+  max_metric_calls:
+    inject: 700
+    toolprompt: 500
+  final_repeats: 2                # runs of the reference set for the comparison and its noise floor
+
+data_seed: 20261211
+results_dir: runs/gepa            # below the repository root, ignored by git

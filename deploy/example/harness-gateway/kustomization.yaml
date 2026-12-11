@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: llm
+resources:
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+  - ingress.yaml
+
+configMapGenerator:
+  # Mit Namens-Suffix (Hash): eine geänderte Policy ändert den Namen und löst damit einen Surge-Rollout aus.
+  - name: harness-gateway-policy
+    files:
+      - policy.yaml
+
+# Das Abbild baut man aus deploy/Dockerfile und schiebt es in die eigene Registry (Platzhalter: registry.example.internal).
+# Bis zum ersten Bau steht hier nur das Etikett; nie `latest`.
+# Nach dem Bau: `newTag` durch `digest` ersetzen, damit der Pod reproduzierbar startet (ein Etikett lässt sich in
+# einer Registry überschreiben, ein Digest nicht):
+#   - name: registry.example.internal/llm/harness-gateway
+#     digest: sha256:<64 Hex-Zeichen aus der Meldung des Baus>
+images:
+  - name: registry.example.internal/llm/harness-gateway
+    newTag: "0.1.2"

@@ -1,0 +1,219 @@
+# harness-gateway: Beispiel-Manifest (generisch, an keine konkrete Umgebung gebunden). Gateway vor LiteLLM, ein Pod,
+# Namespace llm. Registry, Namespace und Dienstnamen sind Platzhalter und müssen an die eigene Umgebung angepasst werden.
+# Ein Replikat, kein PVC (Entscheidung J-7: bis zu einer anderen Entscheidung emptyDir, zustandstolerant).
+# Nichts hier ändert oder referenziert ein bestehendes Speicherobjekt (kein PVC, kein PV, keine Datenbank).
+#
+# Drei Container in der Reihenfolge des Starts:
+#   1. secrets-init (Init): kopiert die gemounteten Secrets in einen Arbeitsspeicher-Datenträger, Besitzer 10001, Modus 0600.
+#      Grund: das Gateway verwirft Schlüsseldateien, die für Gruppe oder andere lesbar sind, und verlangt für die
+#      private Datei der restricted-Quellen Besitzer = laufender Benutzer und genau 0600. Ein Secret-Volume liefert
+#      beides nicht (Besitzer root, mit fsGroup zusätzlich Gruppenrechte).
+#   2. pii (nativer Sidecar, restartPolicy: Always): PII-Erkennung, nur Loopback. Läuft über das Ende des Gateways hinaus.
+#   3. gateway (Hauptcontainer).
+# Abbild: ein Abbild für alle drei Container (deploy/Dockerfile). Es enthält nur Python und die wenigen Shell-Werkzeuge, die
+# dieser Pod braucht: `sh`, `install`, `basename` (secrets-init) und `sleep` (preStop). Bau: deploy/Dockerfile.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: harness-gateway
+  namespace: llm
+  labels:
+    app: harness-gateway
+    app.kubernetes.io/name: harness-gateway
+    app.kubernetes.io/part-of: llm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: harness-gateway
+  strategy:
+    type: RollingUpdate
+    # Surge wie bei LiteLLM: der neue Pod wird erst bereit, dann nimmt der alte nichts Neues mehr an und
+    # lässt laufende Ströme zu Ende laufen. Keine Lücke (maxUnavailable: 0).
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: harness-gateway
+        app.kubernetes.io/name: harness-gateway
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # LANGE DRAIN-ZEIT (kein Limit im Datenpfad). Beim Rollout (und nur dort) bekommt der alte Pod 6 Stunden, damit
+      # laufende Generierungen enden können (DESIGN.md (b): „in Stunden bemessen“). Der Wert ist die äußere Schranke
+      # des Rollouts, keine Grenze für Anfragen; danach beendet Kubernetes den Pod.
+      terminationGracePeriodSeconds: 21600
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: secrets-init
+          image: registry.example.internal/llm/harness-gateway:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              umask 077
+              dst=/run/gw-secrets
+              install -d -m 0700 -o 10001 -g 10001 "$dst/tokens"
+              for f in /src/tokens/*; do
+                if [ -f "$f" ]; then
+                  install -m 0600 -o 10001 -g 10001 "$f" "$dst/tokens/$(basename "$f")"
+                fi
+              done
+              if [ -f /src/state-key/state-key ]; then
+                install -m 0600 -o 10001 -g 10001 /src/state-key/state-key "$dst/state-key"
+              fi
+              # Pflicht: fehlt die Datei, scheitert der Init-Container und der Pod wird nicht bereit.
+              install -m 0600 -o 10001 -g 10001 /src/restricted-sources/restricted-sources.yaml "$dst/restricted-sources.yaml"
+              echo "secrets-init: fertig"
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              # FOWNER: install setzt nach dem chown auf 10001 noch den Modus; das darf root dann nur mit FOWNER.
+              add: ["CHOWN", "FOWNER"]
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: tokens-src, mountPath: /src/tokens, readOnly: true}
+            - {name: state-key-src, mountPath: /src/state-key, readOnly: true}
+            - {name: restricted-sources-src, mountPath: /src/restricted-sources, readOnly: true}
+            - {name: gw-secrets, mountPath: /run/gw-secrets}
+        - name: pii
+          # Nativer Sidecar: startet vor dem Gateway, wird erst nach dem Gateway beendet.
+          restartPolicy: Always
+          image: registry.example.internal/llm/harness-gateway:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "pii.service"]
+          # Nur Loopback: der Dienst hat keine Authentifizierung (docs/pii-erkennung.md).
+          args: ["--host", "127.0.0.1", "--port", "8765"]
+          env:
+            - {name: PYTHONPATH, value: /app}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          # Der Dienst lauscht nur auf Loopback; der Kubelet käme per Pod-Adresse nicht heran. Deshalb Exec-Proben im Container.
+          startupProbe:
+            exec:
+              command: ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/health', timeout=4)"]
+            periodSeconds: 3
+            timeoutSeconds: 6
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/health', timeout=4)"]
+            periodSeconds: 15
+            timeoutSeconds: 6
+            failureThreshold: 4
+      containers:
+        - name: gateway
+          image: registry.example.internal/llm/harness-gateway:0.1.0
+          imagePullPolicy: IfNotPresent
+          terminationMessagePolicy: FallbackToLogsOnError
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+          env:
+            - {name: GATEWAY_HOST, value: 0.0.0.0}
+            - {name: GATEWAY_PORT, value: "8080"}
+            # Einziges Ziel der Durchleitung. Cloud-Eskalationen laufen ebenfalls über LiteLLM (Dienstschlüssel dort);
+            # das Gateway öffnet nie selbst eine Verbindung ins Internet.
+            - {name: GATEWAY_UPSTREAM_URL, value: "http://litellm.llm.svc.cluster.local:4000"}
+            # PII-Erkennung im selben Pod (Sidecar, Loopback). Ohne Policy-Eintrag mit Cloud-Recht wird nie etwas eskaliert.
+            - {name: GATEWAY_PII_URL, value: "http://127.0.0.1:8765"}
+            - {name: GATEWAY_POLICY_FILE, value: /etc/harness-gateway/policy.yaml}
+            # Tokens der Clients (Dateien aus dem Secret harness-gateway-tokens, Dateiname = token_secret der Policy).
+            - {name: GATEWAY_SECRETS_DIR, value: /run/gw-secrets/tokens}
+            # Zustand der Pseudonym-Tabellen: emptyDir (J-7). Fehlt der Schlüssel, bleibt die Tabelle im Arbeitsspeicher
+            # und nie scheitert deshalb eine Anfrage.
+            - {name: GATEWAY_DATA_DIR, value: /var/lib/harness-gateway}
+            - {name: GATEWAY_STATE_KEY_FILE, value: /run/gw-secrets/state-key}
+            # Private Datei der lizenzierten Quellen mit Nutzungsbeschränkung (restricted-Sperre). Pflicht-Secret.
+            - {name: GATEWAY_RESTRICTED_SOURCES_FILE, value: /run/gw-secrets/restricted-sources.yaml}
+            # Nicht gesetzt, mit Absicht:
+            #  - GATEWAY_LOG_DIR: das JSONL-Log geht nach stderr und wird vom Log-Agenten des Clusters eingesammelt.
+            #  - GATEWAY_KNOWLEDGE_URL: die Injektion ist seit AP-10 gebaut; ob der Adapter den Vertrag erfüllt, ist offen. Ziel und Netzfreigabe
+            #    hängen von der eigenen Umgebung ab.
+            #  - GATEWAY_SERVICE_KEY_SECRET: Cloud-Eskalation bleibt aus, bis J-2 entschieden ist.
+            #  - GATEWAY_ENGINE_METRICS_URL: die Engines lassen nur LiteLLM zu; STALL läuft über die Alarmregeln.
+            # Kein Lese-Timeout, kein Client-Timeout, keine Token-Obergrenze: das Gateway kennt dafür keine Einstellung.
+            - {name: TMPDIR, value: /var/lib/harness-gateway}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          # Zeit zum Anlegen des Endpunkts bei Surge-Rollout: erst wenn /_gw/health antwortet, geht Verkehr hin.
+          startupProbe:
+            httpGet: {path: /_gw/health, port: http}
+            periodSeconds: 3
+            failureThreshold: 100
+          # Während des Drains meldet /_gw/health 503: der Pod verlässt die Endpunkte, laufende Ströme bleiben.
+          readinessProbe:
+            httpGet: {path: /_gw/health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # KEINE livenessProbe, mit Absicht: Ein Neustart durch die Probe würde laufende Generierungen abbrechen
+          # (Drain, hängende Engine). Gemeldet wird nur, abgebrochen wird nie (Alarmregeln in deploy/alerts/).
+          # Stirbt der Prozess, startet ihn der Container-Neustart.
+          lifecycle:
+            preStop:
+              # Der Endpunkt verlässt die Service-Liste, bevor SIGTERM den Drain startet. Zählt zur Grace-Zeit.
+              exec:
+                command: ["sleep", "15"]
+          volumeMounts:
+            - {name: policy, mountPath: /etc/harness-gateway, readOnly: true}
+            - {name: gw-secrets, mountPath: /run/gw-secrets, readOnly: true}
+            - {name: data, mountPath: /var/lib/harness-gateway}
+      volumes:
+        - name: policy
+          configMap:
+            name: harness-gateway-policy
+        # Arbeitsspeicher-Datenträger für die umkopierten Secrets (nie auf der Platte des Knotens).
+        - name: gw-secrets
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi
+        # J-7: kein Volume. SQLite des Pseudonymisierers geht beim Neustart des Pods verloren; die Antworten bleiben
+        # korrekt, nur die Ersatznamen wechseln (DESIGN.md (f), Eigenschaft 2).
+        - name: data
+          emptyDir:
+            sizeLimit: 2Gi
+        # Quellen der Secrets. Die Secrets legt der Nutzer an, hier steht kein Wert und kein Schlüsselmaterial.
+        - name: tokens-src
+          secret:
+            secretName: harness-gateway-tokens
+            optional: true
+            defaultMode: 0400
+        - name: state-key-src
+          secret:
+            secretName: harness-gateway-state-key
+            optional: true
+            defaultMode: 0400
+        # Pflicht (nicht optional): ohne diese Datei sperrt das Gateway zwar alles Riskante (fail-closed), aber ein
+        # Pod in diesem Zustand soll gar nicht erst bereit werden. Der Rollout bleibt dann sichtbar hängen.
+        - name: restricted-sources-src
+          secret:
+            secretName: harness-gateway-restricted-sources
+            optional: false
+            defaultMode: 0400

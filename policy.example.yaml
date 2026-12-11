@@ -1,0 +1,129 @@
+# Beispiel-Policy für den harness-gateway (Datenmodell: gateway/policy.py).
+#
+# Grundsätze
+#  - Alle Vorgaben sind restriktiv: Wer ein Feld weglässt, bekommt die strengste Einstellung.
+#  - Clients ohne Eintrag (oder ohne X-Inference-Client-Id) bekommen die strengste Policy:
+#    keine Cloud-Eskalation, keine externen Abrufe, kein abliteriertes Modell, Sensitivität "restricted".
+#  - Cloud-Eskalation ist standardmäßig aus (cloud.mode: never). Ohne Entscheidung J-2
+#    (Cloud-Ziel) bleibt es überall dabei.
+#  - Nicht konfigurierbar sind Transportkern, Logging ohne Inhalte, restricted-Sperre und
+#    confidential-Sperre. Ein Schlüssel dafür (z. B. restricted_lock) ist ein Startfehler.
+#  - Unbekannte Schlüssel und doppelte Schlüssel sind Startfehler.
+#  - Konkrete Werkzeugnamen, Quellen-IDs und Herkunftsmarken lizenzierter Quellen mit Nutzungsbeschränkung
+#    stehen nie in dieser Datei, sondern in der privaten Datei GATEWAY_RESTRICTED_SOURCES_FILE
+#    (Standard ~/.config/harness-gateway/restricted-sources.yaml, Modus 0600, Schema: docs/restricted-sources.md).
+#    Fehlt sie oder ist sie ungültig, sperrt das Gateway restriktiv (fail-closed).
+#  - Tokens stehen nie in dieser Datei; token_secret nennt nur den Namen des Secrets.
+#  - Der Loop-Wächter (Stufe loopguard) ist für jeden Client an und steht im Modus observe: Er meldet
+#    destruktive Schleifen, beendet aber nichts. Das gilt auch für Clients ohne Eintrag. enforce muss ein
+#    Client ausdrücklich bekommen (unten: hermes-gateway und codeagent).
+#
+# Sensitivität: public < intern < confidential < restricted.
+# Für confidential und restricted sind Cloud, externe Abrufe und die Quellenklasse extern-gecacht
+# ausgeschlossen. Das prüft schon der Start. confidential hieß früher mandat; der alte Name (auch
+# taint.mandat_tools) wird beim Einlesen weiter angenommen und gilt als confidential, mit derselben Sperre.
+
+version: 1
+
+# Modellkatalog (optional, hier mit den Standardwerten)
+#  - abliterated_models: Modellnamen, die das Recht "abliterated_model" und ein Token brauchen.
+#  - cloud_models: weitere Cloud-Namen, die nie über das Feld "model" erreichbar sein dürfen.
+#    Alle cloud.models der Clients gelten ohnehin als Cloud-Namen.
+# abliterated_models: [abl-model]
+# cloud_models: []
+
+clients:
+  # Hermes: allgemeiner Agent mit DMS-Zugriff über MCP. Die Sperre hängt am Sitzungs-Taint,
+  # nicht nur an der Client-Klasse (DESIGN.md (f)).
+  hermes-gateway:
+    description: "Hermes, allgemeiner Agent mit DMS-Zugriff"
+    sensitivity: intern
+    # protocol: Arbeitsprotokoll-Block an der System-Nachricht, inject: Wissensblock am letzten Nutzer-Turn (AP-10).
+    stages: {inject: true, protocol: true, toolguard: true, route: shadow}
+    # Tool-Wächter (AP-05): repair, retry, reject, repair+retry (Standard) oder off. Die Zahl der
+    # Retries begrenzt Versuche, keine Token.
+    toolguard: {mode: repair+retry, max_retries: 2}
+    # Loop-Wächter (docs/loop-waechter.md): observe (Standard, auch für Clients ohne Eintrag) meldet nur,
+    # enforce beendet eine destruktive Schleife, off verlangt stages.loopguard: false. Eine Tool-Schleife
+    # bekommt bei enforce einen abschließenden Zug ohne Werkzeuge (tool_choice: none, Hinweis an das Modell:
+    # Stand zusammenfassen, Hindernis nennen); final_turn_tools: keep (Standard) lässt tools im Request,
+    # drop nimmt sie heraus (für eine Engine, die trotz none Werkzeuge aufruft). Die Schwellen zählen
+    # Wiederholungen desselben, nie Token: Es gibt kein Token-Limit. Hier mit den Standardwerten:
+    #   tool_repeats 3        derselbe Aufruf mit demselben Ergebnis (oder derselbe Kreis) so oft in Folge
+    #   tool_error_repeats 3  derselbe fehlerhafte Aufruf so oft in Folge (zweimal erneut gesendet)
+    #   tool_max_period 8     längster Kreis in Schritten
+    #   text_repeats 3, text_ngram 30, text_ngram_count 20, text_check_tokens 100, text_persist 5
+    loopguard: {mode: enforce, tool_repeats: 3, tool_error_repeats: 3, tool_max_period: 8, final_turn_tools: keep}
+    # history (J-6): drop (Standard, GATEWAY_INJECT_HISTORY) entfernt den Block eines früheren Nutzer-Turns,
+    # keep lässt ihn stehen (Präfix-Cache bleibt gültig, der Kontext wächst).
+    inject: {sources: [lokal-offen], history: drop}
+    cloud: {mode: never}
+    taint:
+      confidential_tools: ["dms_*", "mcp_dms_*"]
+      restricted_tools: ["legal_research_*"]
+
+  codeagent:
+    description: "Coding-Agent, Quellcode"
+    sensitivity: intern
+    stages: {toolguard: true, route: shadow}
+    # Agent mit Werkzeugen: Schleifen werden beendet, nicht nur gemeldet (Tool-Schleife: abschließender Zug).
+    loopguard: {mode: enforce}
+    cloud: {mode: never}
+
+  dms-ocr:
+    description: "Dokumentenablage mit OCR (vertraulich)"
+    sensitivity: confidential
+    stages: {jsonguard: true}
+    # JSON-Wächter (AP-06): "guided: true" reicht das json_schema zusätzlich als geführte Dekodierung an
+    # die Engine weiter (Parameterstil: GATEWAY_JSONGUARD_GUIDED_STYLE). Standard false; ob die Engine
+    # das anbietet, ist offen [V]. Die Prüfung im Gateway läuft in beiden Fällen.
+    jsonguard: {guided: false}
+    inject: {sources: [lokal-offen]}
+    cloud: {mode: never}
+
+  transcripts:
+    description: "Transkription und Notizen (vertraulich)"
+    sensitivity: confidential
+    stages: {toolguard: false, jsonguard: false}
+    toolguard: {mode: "off"}
+    cloud: {mode: never}
+
+  n8n-legal:
+    description: "n8n Legal-Flows"
+    sensitivity: confidential
+    stages: {jsonguard: true}
+    cloud: {mode: never}
+
+  rechtsadapter:
+    description: "Rechtsadapter, lizenzierte Quellen mit Nutzungsbeschränkung"
+    sensitivity: restricted
+    inject: {sources: [lokal-offen, lokal-lizenziert]}
+    cloud: {mode: never}
+
+  messenger:
+    description: "Messenger-Bot, persönlich"
+    sensitivity: intern
+    stages: {inject: true}
+    cloud: {mode: never}
+
+  # Nur für Evals: darf externe Abrufe auslösen (J-11). Das Recht verlangt ein Token.
+  eval-harness:
+    description: "Evals, nicht sensibel"
+    sensitivity: public
+    stages: {inject: true, route: auto}
+    inject: {sources: [lokal-offen, extern-gecacht]}
+    external_fetch: true
+    token_secret: gateway-eval-harness
+    may_enable: [protocol]
+    cloud: {mode: never}
+
+  # Beispiel für einen Client, der eskalieren darf (nur nach Entscheidung J-2 und J-3).
+  # Ohne Token, ohne Modellliste und mit Sensitivität confidential oder restricted lehnt der Start ab.
+  #
+  # codeagent-cloud:
+  #   sensitivity: intern
+  #   token_secret: gateway-codeagent
+  #   cloud:
+  #     mode: on-request
+  #     models: [cloud-default]   # in LiteLLM deklariertes Cloud-Modell
+  #     allow_public: false       # allow-public nur, wenn ausdrücklich gewollt

@@ -1,0 +1,95 @@
+# Alarmregeln für das harness-gateway (DESIGN.md (b), Alarmtabelle; AP-03). Vorschlag.
+#
+# Format: Prometheus-Regeldatei (Schlüssel groups), nutzbar mit Prometheus oder `vmalert -rule=...` (MetricsQL versteht die
+# Ausdrücke unverändert). Ohne Regelauswertung und Alertmanager erzeugt die Datei keinen Alarm.
+# Das Gateway meldet dieselben vier Alarme zusätzlich selbst (`gateway/obs/watchdog.py`: JSONL-Zeile `alarm`,
+# `gw_watchdog_alarm_active`), und `tools/stall_watchdog.py` deckt Läufe außerhalb eines Clusters ab.
+#
+# Nur Alarm, nie ein automatischer Abbruch. Keine Schwelle ist ein Limit für eine Anfrage.
+#
+# Voraussetzung: Der Scraper der eigenen Umgebung sammelt `/_gw/metrics` des Gateways und die Metriken der Engines ein;
+# ohne die `gw_*`-Reihen feuert keine dieser Regeln.
+#
+# Die Engine-Jobs in den Ausdrücken (`engine-a|engine-b`) sind Platzhalter und müssen die Job-Namen der eigenen
+# Engines nennen. Der Regex `=~` ist vollständig verankert. Wer eine Engine hinzufügt oder umbenennt, ergänzt sie hier,
+# sonst meldet STALL fälschlich (nur ein anderer Job zählt) oder gar nicht.
+
+groups:
+  - name: harness-gateway
+    interval: 30s
+    rules:
+      # STALL: Das Gateway hat Generierungen offen, aber keine Engine meldet 10 min lang eine laufende Anfrage.
+      # Typischer Fall: stiller Stillstand über Stunden. Fehlt die Engine-Metrik ganz (Engine
+      # nicht erreichbar), entsteht kein Alarm: dann zeigt `up == 0` das eigentliche Problem.
+      # Grenze: Das Gateway weiß nicht, an welche Engine eine Anfrage ging. Läuft die Anfrage zu einer Cloud-
+      # Eskalation, meldet keine lokale Engine etwas. Eskalationen sind hier selten und kurz; wer das ändert,
+      # nimmt ein Label `target` dazu.
+      - alert: GatewayStall
+        expr: |
+          gw_inflight_generating > 0
+          and on()
+          (sum(vllm:num_requests_running{job=~"engine-a|engine-b"}) == 0)
+        for: 10m
+        labels:
+          severity: warning
+          rule: STALL
+        annotations:
+          summary: "Gateway: Anfragen offen, Engine meldet keine laufende Anfrage (STALL)"
+          description: >-
+            Seit 10 Minuten hat das Gateway {{ $value }} Generierung(en) offen, aber keine Engine meldet eine
+            laufende Anfrage. Verbindung zur Engine vermutlich tot. Es wird nichts abgebrochen.
+
+      # NOBYTES: Ein offener Stream liefert 15 min kein Byte. Die Engine hängt bei lebender Verbindung;
+      # TCP-Keepalive sieht das nicht. Der Gauge zählt Antworten ab den Response-Headern. Ein Stream, der
+      # schon vor den Headern schweigt, steht nur im Watchdog im Gateway (Alarm NOBYTES dort).
+      - alert: GatewayNoBytes
+        expr: gw_stream_idle_seconds_max > 900
+        for: 1m
+        labels:
+          severity: warning
+          rule: NOBYTES
+        annotations:
+          summary: "Gateway: offener Stream ohne Byte seit über 15 Minuten (NOBYTES)"
+          description: >-
+            Der längste Leerlauf eines offenen Streams beträgt {{ $value | humanizeDuration }}.
+            Die Engine hängt vermutlich. Es wird nichts abgebrochen.
+
+      # RUNAWAY: Ein Stream überschreitet 150 000 Ausgabetoken. Verdacht auf eine Wiederholungsschleife.
+      # Der Gauge zählt Stream-Chunks (Untergrenze der Token) bzw. die vom Upstream gemeldeten
+      # `completion_tokens`, falls größer. Nur Meldung, kein Token-Limit und kein Kriterium, einen Stream zu beenden:
+      # Über Schleifen entscheidet der Loop-Wächter des Gateways nach Regeln (docs/loop-waechter.md).
+      - alert: GatewayRunaway
+        expr: gw_stream_output_tokens_max > 150000
+        for: 1m
+        labels:
+          severity: warning
+          rule: RUNAWAY
+        annotations:
+          summary: "Gateway: Stream über 150 000 Ausgabetoken (RUNAWAY)"
+          description: >-
+            Ein offener Stream hat {{ $value }} Ausgabetoken erreicht. Verdacht auf Wiederholungsschleife.
+            Nur Meldung; der Stream läuft weiter.
+
+      # UPSTREAM: Mehr als 5 % der Anfragen, die den Upstream erreichten, scheitern innerhalb von 10 min.
+      # Fehler sind: Verbindungs- und Lesefehler (`outcome` beginnt mit `upstream_`) und Antworten, die der
+      # Upstream selbst mit 5xx gab. Client-Abbrüche und Ablehnungen durch das Gateway (4xx) zählen nicht.
+      # Mindestens 5 Anfragen im Fenster, damit ein Einzelfall keinen Alarm auslöst.
+      - alert: GatewayUpstreamErrors
+        expr: |
+          (
+            sum(rate(gw_requests_total{outcome=~"upstream_.*"}[10m]))
+            + sum(rate(gw_requests_total{outcome="ok",status="5xx"}[10m]))
+          )
+          / sum(rate(gw_requests_total{outcome=~"ok|upstream_.*"}[10m]))
+          > 0.05
+          and
+          sum(increase(gw_requests_total{outcome=~"ok|upstream_.*"}[10m])) >= 5
+        for: 2m
+        labels:
+          severity: warning
+          rule: UPSTREAM
+        annotations:
+          summary: "Gateway: Fehlerquote des Upstreams über 5 % in 10 Minuten (UPSTREAM)"
+          description: >-
+            {{ $value | humanizePercentage }} der Anfragen an LiteLLM scheitern. LiteLLM oder eine Engine ist
+            gestört.

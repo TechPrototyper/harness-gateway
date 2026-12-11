@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "harness-gateway"
+version = "0.1.2"
+description = "Harness gateway in front of LiteLLM (transport core, policy, guards, injection, routing, escalation)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "starlette>=1.10",
+    "uvicorn>=0.30",
+    "anyio>=4.16",
+    "httpcore>=1.0",
+    "PyYAML>=6.0",
+    "pydantic>=2.7",
+    "cryptography>=51.0.1",
+    "jsonschema>=4.20",
+]
+
+[project.optional-dependencies]
+# router v1 (AP-13): the model itself needs numpy; the ONNX encoder needs the other two
+router = [
+    "numpy>=1.26",
+    "onnxruntime>=1.18",
+    "tokenizers>=0.19",
+]
+# training and evaluation of router v1 (eval/route/, not part of the gateway package)
+train = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "scikit-learn>=1.4",
+]
+# gesperrter Bewerter des Eval-Harness (eval/grader/, docs/eval-bewerter.md); ohne das Paket läuft nur --engine native
+grader = [
+    "verifiers==0.5.1",
+]
+# GEPA pilot (eval/gepa/, docs/gepa-pilot.md): the core of GEPA has no dependencies; never install its `full` extra
+# (it pins litellm<1.92). MIT licence.
+gepa = [
+    "gepa==0.1.4",
+]
+dev = [
+    "httpx>=0.27",
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+]
+
+[project.scripts]
+harness-gateway = "gateway.app:main"
+
+[tool.setuptools.packages.find]
+include = ["gateway*"]
+
+[tool.setuptools.package-data]
+"gateway.state" = ["schema.sql"]
+"gateway.stages.route" = ["dominance.yaml"]
+"gateway.stages.inject" = ["redundancy.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Test scratch space stays inside the repository (see tests/conftest.py), never in the system tmp directory.
+addopts = "-q"

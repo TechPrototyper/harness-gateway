@@ -1,0 +1,39 @@
+# Einziger Endpunkt für Clients: https://example.internal (Traefik, interne CA). Keine IP-Adressen in Clients.
+# Der Service bleibt ClusterIP; der DNS-Eintrag example.internal zeigt wie die übrigen *.example.internal auf Traefik.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: inference-tls
+  namespace: inference
+spec:
+  commonName: example.internal
+  dnsNames: ["example.internal"]
+  issuerRef: { kind: ClusterIssuer, name: internal-ca }
+  secretName: inference-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: harness-gateway
+  namespace: inference
+  labels:
+    app: harness-gateway
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: example.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: harness-gateway
+                port:
+                  number: 8080
+  tls:
+    - hosts: ["example.internal"]
+      secretName: inference-tls

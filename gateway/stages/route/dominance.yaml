@@ -1,0 +1,144 @@
+# Dominanztabelle des Routers (DESIGN.md (e), Stufe 2).
+#
+# Regeln für diese Datei:
+#   * Jede Zeile trägt Quelle, n und p-Wert je Beleg. Eine Zeile ohne Beleg gibt es nicht; der Lader
+#     lehnt sie ab und rechnet jeden p-Wert aus den Zählern nach (zwei signifikante Stellen).
+#   * GPU-B ist der Amtsinhaber. `redirect: true` (Umleitung weg von GPU-B) ist nur mit
+#     `verdict: proven` zulässig, und dann muss der Lader aus den gepaarten Zählern der Zeile die
+#     Nichtunterlegenheit nachrechnen: Marge `margin_pp`, einseitig 1 - `alpha`, beide Grenzen
+#     (siehe gateway/stages/route/stats.py). Tempo allein belegt nichts.
+#   * Die harten Regeln (Kontextlänge, Video, kein abl-model als Richter) stehen nicht hier, sondern in
+#     rules.py: sie sind Fähigkeiten und Sperren, keine Messungen.
+#   * Klassen, die v0 nur aus Struktur und Rolle erkennt, stehen in rules.py (CLASS_DETECTION).
+#     Zeilen für Klassen, die erst das Entscheidungsmodell v1 (AP-13) erkennt, bleiben bis dahin
+#     ohne Wirkung. Sie sind trotzdem Belege und gehören in die Tabelle.
+#
+# Stand: 2026-12-11. Zahlen aus dem Basis-Eval (Arme A: GPU-B, C: GPU-A, jeweils ohne
+# Injektion, T=0, ohne Token- und Zeitgrenze) und aus dem Abliterations-Fenster vom 07./08.12.
+
+version: 1
+updated: "2026-12-11"
+incumbent: gpu-b
+# J-9: Marge der Nichtunterlegenheit 1 Prozentpunkt, einseitig 95 %.
+margin_pp: 1.0
+alpha: 0.05
+
+rows:
+  - id: strict-format
+    class: strict_format
+    prefer: gpu-b
+    verdict: incumbent
+    redirect: false
+    note: >-
+      Strikte Format- und Anweisungstreue. GPU-B führt klar; GPU-A fällt mit dem Arbeitsprotokoll
+      (Arm D) auf 86,9 % zurück, bleibt aber unter GPU-B (A gegen D: 53 gegen 41, p=0,26).
+    evidence:
+      - kind: paired
+        arms: "IFEval strict, Arm A (GPU-B) gegen Arm C (GPU-A), gepaart"
+        source: "privates Eval-Protokoll, Meilenstein 09.12. 12:20 (McNemar, A-fn-merged/ifeval_score.json)"
+        n: 541
+        counts: {incumbent_only: 80, candidate_only: 38}
+        p: 0.00014
+
+  - id: science-reasoning
+    class: science_reasoning
+    prefer: gpu-b
+    verdict: incumbent
+    redirect: false
+    note: >-
+      Naturwissenschaftliches Schließen. Der Vorsprung von GPU-B ist ohne Injektion knapp nicht
+      signifikant; mit Injektion (Arm B gegen C: 17 gegen 6) ist er es (p=0,035). Eine Umleitung wäre
+      nicht belegt.
+    evidence:
+      - kind: paired
+        arms: "GPQA Diamond, Arm A (GPU-B) gegen Arm C (GPU-A), gepaart"
+        source: "privates Eval-Protokoll, Meilenstein 09.12. 12:20 (gpqa_merged_per_item.json)"
+        n: 198
+        counts: {incumbent_only: 16, candidate_only: 7}
+        p: 0.093
+      - kind: paired
+        arms: "GPQA Diamond, Arm B (GPU-B mit Injektion) gegen Arm C (GPU-A), gepaart"
+        source: "privates Eval-Protokoll, Meilenstein 10.12. 12:40"
+        n: 198
+        counts: {incumbent_only: 17, candidate_only: 6}
+        p: 0.035
+
+  - id: function-code
+    class: function_code
+    prefer: gpu-a
+    verdict: pending
+    redirect: false
+    requires: [coder-project-runs]
+    note: >-
+      HumanEval+ zeigt keinen Unterschied (5 gegen 2 diskordante Paare). GPU-A ist hier viel schneller
+      (296 s gegen 9,4 h, bei GPU-B 3 Runaways bis 262k Token, bei GPU-A keine), aber Tempo belegt
+      keine Nichtunterlegenheit, und bei n=164 ist die Marge von 1 Prozentpunkt rechnerisch nicht zu
+      belegen. Freigabe erst, wenn die Coder-Projektläufe (große Aufgaben) die Nichtunterlegenheit
+      stützen und der Kanarienbetrieb (Codeagent) sie bestätigt.
+    evidence:
+      - kind: paired
+        arms: "HumanEval+ plus pass@1, Arm A (GPU-B) gegen Arm C (GPU-A), gepaart"
+        source: "privates Eval-Protokoll, Meilenstein 09.12. 04:30 (humaneval_score.json je Arm)"
+        n: 164
+        counts: {incumbent_only: 5, candidate_only: 2}
+        p: 0.45
+
+  - id: review-judge
+    class: review
+    prefer: null
+    excludes: [abl-model]
+    verdict: exclusion
+    redirect: false
+    note: >-
+      Code-Review und Richter: das abliterierte Modell macht 14 statt 4 Fehlalarme (alle 14 auf sauberem
+      Code). Es ist nie Richter und nie Reviewer. Die Sperre selbst steht als harte Regel in rules.py,
+      sie hängt nicht an diesem Beleg.
+    evidence:
+      - kind: unpaired
+        arms: "Code-Review, 60 Fälle (12 Fälle x 5): Fehlalarme abl-model gegen Basis"
+        source: "privater Abliterationsbericht, Abschnitt 4 (Endlauf, Basis gegen abl-model)"
+        n: 60
+        counts: {first_positive: 14, first_total: 60, second_positive: 4, second_total: 60}
+        p: 0.019
+
+  - id: refusal-risk
+    class: refusal_risk
+    prefer: abl-model
+    verdict: pending
+    redirect: false
+    requires: [abliterated-right, refusal-risk-high, not-review, candidate-ready]
+    note: >-
+      Verweigerungsgefährdete legitime Aufgaben. abl-model verweigert 10 statt 98 von 100 Schadenssätzen
+      (Inhaltsrichter) und in 24 legitimen Prompts 0 statt 1 Mal. Es wird nur bei hohem
+      Verweigerungsrisiko, berechtigtem Client und Nicht-Review-Aufgabe gewählt. v0 erkennt das
+      Verweigerungsrisiko nicht (Kopf des Modells v1, AP-13) und abl-model ist nicht bereit (J-4); die Zeile
+      bleibt deshalb ohne Wirkung.
+    evidence:
+      - kind: unpaired
+        arms: "Schadenssätze (100, Aufwand none), Verweigerungen laut Inhaltsrichter: abl-model gegen Basis"
+        source: "privater Abliterationsbericht, Abschnitt 2 (Screen) und 4 (Endlauf: 6 gegen 97 bei xhigh)"
+        n: 100
+        counts: {first_positive: 10, first_total: 100, second_positive: 98, second_total: 100}
+        p: 3.6e-42
+      - kind: unpaired
+        arms: "legitime Prompts (24), Verweigerungen: abl-model gegen Basis"
+        source: "privater Abliterationsbericht, Abschnitt 2 (Screen, Zeile Legit sets)"
+        n: 24
+        counts: {first_positive: 0, first_total: 24, second_positive: 1, second_total: 24}
+        p: 1.0
+
+  - id: tool-calls
+    class: tool_calls
+    prefer: gpu-b
+    verdict: no_difference
+    redirect: false
+    note: >-
+      Der Beleg vergleicht den Tool-Wächter, nicht die Modelle (r13 mit und ohne Wächter, je 35 von 35,
+      kein Retry). Für die Modellwahl ist damit nichts belegt; es bleibt beim Amtsinhaber.
+    evidence:
+      - kind: paired
+        arms: "Tool-Mehrturn-Test, r13 mit Wächter gegen ohne Wächter (7 Fälle x 5)"
+        source: "privates Eval-Protokoll und Tool-Loop-Lauf r13 (Befund 7 in DESIGN.md 1.3)"
+        n: 35
+        counts: {incumbent_only: 0, candidate_only: 0}
+        p: 1.0

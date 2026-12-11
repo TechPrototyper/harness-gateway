@@ -1,0 +1,57 @@
+# Ausgang des Gateways: nur die benannten lokalen Ziele. KEIN Internet-Ausgang (kein ipBlock, keine Regel ohne Ziel).
+# Damit ist „Injektionsquellen nur lokal“ durchgesetzt statt vereinbart (DESIGN.md (b), Betrieb).
+#
+# Erlaubt:
+#   1. DNS (CoreDNS im kube-system), nur Port 53.
+#   2. LiteLLM (app=litellm), Port 4000. Dorthin geht auch jede Cloud-Eskalation (Dienstschlüssel dort).
+#   3. Wissensadapter (derzeit app=knowledge-adapter), Port 8300. Das Gateway ruft ihn erst, wenn
+#      GATEWAY_KNOWLEDGE_URL gesetzt ist (AP-10).
+# Nicht nötig:
+#   - NER/PII: läuft als Sidecar im selben Pod über Loopback.
+#   - Embedding: kommt über LiteLLM (Rolle `embedding`), keine eigene Regel. Ein eigener Embedding-Dienst bekäme
+#     hier eine benannte Regel, nie einen Adressbereich.
+#
+# Der Eingang ist nicht eingeschränkt (policyTypes nur Egress): Clients und der Metrik-Scraper
+# erreichen Port 8080 wie bei LiteLLM. Rechte hängen am Token, nicht am Netz.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: harness-gateway-egress-local-only
+  namespace: llm
+  labels:
+    app: harness-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app: harness-gateway
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llm
+          podSelector:
+            matchLabels:
+              app: litellm
+      ports:
+        - {protocol: TCP, port: 4000}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llm
+          podSelector:
+            matchLabels:
+              app: knowledge-adapter
+      ports:
+        - {protocol: TCP, port: 8300}

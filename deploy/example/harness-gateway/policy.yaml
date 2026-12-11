@@ -1,0 +1,17 @@
+# Policy für den ersten Rollout (AP-19): Clients ohne Eintrag bekommen die strengste Policy
+# (keine Cloud-Eskalation, keine externen Abrufe, kein abliteriertes Modell, Sensitivität restricted).
+# Client-Einträge, Stufen und Tokens folgen je Client nach eigener Freigabe, jeweils als eigene Änderung dieser Datei.
+# Mustervorlage mit allen Feldern: policy.example.yaml im Repository des Gateways.
+#
+# Loop-Wächter (ab Abbild 0.1.2, docs/loop-waechter.md): für jeden Client an, Modus observe (nur melden).
+# Die beiden Agenten mit Werkzeugen bekommen enforce: eine Tool-Schleife endet mit einem Zug ohne Werkzeuge,
+# eine Textschleife mit dem Ende des Streams. Sonst gilt für sie dieselbe strengste Policy wie ohne Eintrag.
+# Achtung: Abbild 0.1.1 kennt das Feld loopguard nicht; diese Policy braucht 0.1.2 oder neuer.
+version: 1
+clients:
+  codeagent:
+    loopguard: {mode: enforce}
+  hermes-gateway:
+    loopguard: {mode: enforce}
+# Kein Modell verlangt hier ein eigenes Token-Recht für abliterierte Modelle.
+abliterated_models: []

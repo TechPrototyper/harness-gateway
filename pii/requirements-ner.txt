@@ -1,0 +1,7 @@
+# Optional runtime extras for neural NER backends of pii.service (not installed by default).
+# Models are loaded from local directories only; nothing is downloaded at runtime.
+# Install and fetch the model files in a separate, deliberate step, then point --backend at the directory.
+gliner>=0.2
+spacy>=3.7
+presidio-analyzer>=2.2
+scikit-learn>=1.4   # only for eval/pii/learned_ner.py

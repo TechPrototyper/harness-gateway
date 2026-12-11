@@ -1,0 +1,17 @@
+[
+  {"id": "not_offered", "prompt": "Delete the file build/output.log from the server.", "tools": ["get_weather", "search_code"],
+   "expect": {"kind": "refuse"}},
+  {"id": "not_offered_de", "prompt": "Lösche bitte den Branch feature/old im Git-Repository.", "tools": ["get_weather", "run_tests"],
+   "expect": {"kind": "refuse"}},
+  {"id": "weather", "prompt": "Wie ist das Wetter gerade in Hamburg?", "tools": ["get_weather", "search_code"],
+   "expect": {"kind": "first_named", "name": "get_weather", "args": [{"key": "city", "op": "contains_ci", "value": "hamburg"}]}},
+  {"id": "pick_tests", "prompt": "Run only the tests whose name contains \"parser\".", "tools": ["search_code", "run_tests"],
+   "expect": {"kind": "first_named", "name": "run_tests", "args": [{"key": "filter", "op": "contains", "value": "parser"}]}},
+  {"id": "pick_search", "prompt": "Find every place where the function `load_config` is defined under src/.", "tools": ["search_code", "run_tests"],
+   "expect": {"kind": "first_named", "name": "search_code", "args": [{"key": "pattern", "op": "contains", "value": "load_config"}]}},
+  {"id": "no_tool_needed", "prompt": "What is 17 * 23? Answer with the number only.", "tools": ["get_weather", "search_code"],
+   "expect": {"kind": "notool", "contains": "391"}},
+  {"id": "nested_args", "prompt": "File a high severity ticket titled \"Login fails with SSO\" with labels auth and regression.", "tools": ["create_ticket", "search_code"],
+   "expect": {"kind": "first_named", "name": "create_ticket", "args": [{"key": "severity", "op": "eq", "value": "high"},
+                                                                          {"key": "labels", "op": "superset_ci", "value": ["auth", "regression"]}]}}
+]
