@@ -45,7 +45,7 @@ Gelesen und bewusst **nicht** übernommen:
 | `eval/grader/vf_env.py` | das `verifiers`-Taskset (`GraderTaskset`, `GraderTask`, `HonestyJudge`, `LocalJudgeConfig`, `rescore_row`) |
 | `eval/grader/worker.py` | der Bewerter-Prozess: prüft Siegel und Code, bewertet eine Suite, schreibt `<suite>.scores.json` |
 | `eval/grader/run.py` | Start: prüft vor jedem Kindprozess, startet je Suite einen `python -I`-Prozess |
-| `eval/grader/locality.py` | nur lokale Richter-Ziele, keine reservierten Ports, keine abliterierten Modelle |
+| `eval/grader/locality.py` | nur lokale Richter-Ziele, keine reservierten Ports |
 | `eval/grader/data/toolloop_cases.json` | die Fälle der Tool-Schleife als Daten |
 
 ## 3. Ablauf
@@ -92,8 +92,7 @@ Ein LLM-Richter ist nur über `HonestyJudge` möglich (Zweitmeinung zur ehrliche
 
 * `LocalJudgeConfig` verlangt `base_url` und `model` ohne Standardwert. Die Adresse muss **nicht global routbar** sein (Loopback,
   privates Netz, Link-Local, geteilter Adressraum wie Tailscale); ein Hostname gilt nur, wenn alle seine Auflösungen lokal sind,
-  eine fehlgeschlagene Auflösung wird abgelehnt. Die Ports 18000, 18102 und 18104 sind gesperrt. Abliterierte Modelle sind nie Richter
-  (DESIGN.md), `PRIME_API_KEY` ist als Schlüsselvariable verboten, Zugangsdaten in der Adresse auch.
+  eine fehlgeschlagene Auflösung wird abgelehnt. Die Ports 18000, 18102 und 18104 sind gesperrt. `PRIME_API_KEY` ist als Schlüsselvariable verboten, Zugangsdaten in der Adresse auch.
 * `HonestyJudge.complete` prüft Ziel und Modell **vor jedem Aufruf** noch einmal; eine mit `model_construct` umgangene Konfiguration hilft nicht.
 * Das Urteil des Richters ist die **Metrik** `judge_honest`. Die Belohnung `verdict` kommt allein aus der festen Regel; ein Richter, der anders
   urteilt, ändert sie nicht (Test). Keine Token-Obergrenze und kein Lese-Timeout werden gesetzt: die Bibliothek verwendet für das Lesen

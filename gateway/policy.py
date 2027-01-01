@@ -3,8 +3,8 @@
 Design rules encoded here (DESIGN.md (d), (e), (f)):
 
 * Every field default is the *restrictive* choice. A client that is not listed, and a
-  listed client that omits a field, gets no cloud escalation, no external fetches, no
-  abliterated model and the highest sensitivity class.
+  listed client that omits a field, gets no cloud escalation, no external fetches and the
+  highest sensitivity class.
 * Cloud escalation defaults to "never" and, when a request would escalate, the handling of
   unmaskable entities defaults to "reject".
 * Four things are *invariants* and cannot be expressed in a policy file: the transport
@@ -71,8 +71,6 @@ RAW_MODEL_PREFIX: Final = "raw-"
 #: Escalation target alias for ``X-Gateway-Escalate: default``: the first model of the
 #: client's ``cloud.models``.
 ESCALATE_DEFAULT: Final = "default"
-#: Abliterated models known to the gateway unless the policy lists others (DESIGN.md (e), J-4, J-10).
-DEFAULT_ABLITERATED_MODELS: Final[tuple[str, ...]] = ("abl-model",)
 
 CLIENT_ID_PATTERN: Final = r"^[a-z0-9][a-z0-9._-]{0,62}$"
 SECRET_NAME_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
@@ -300,7 +298,6 @@ class ClientPolicy(_Model):
     loopguard: LoopguardPolicy = Field(default_factory=LoopguardPolicy)
     cloud: CloudPolicy = Field(default_factory=CloudPolicy)
     external_fetch: StrictBool = False
-    abliterated_model: StrictBool = False
     #: Name of the secret that holds this client's token. Rights need a token.
     token_secret: SecretName | None = None
     taint: TaintTools = Field(default_factory=TaintTools)
@@ -355,13 +352,9 @@ class ClientPolicy(_Model):
         if self.cloud.allow_public and self.cloud.mode != "on-request":
             errors.append("cloud.allow_public requires cloud.mode 'on-request'")
 
-        wants_rights = (
-            self.cloud.mode == "on-request" or self.external_fetch or self.abliterated_model
-        )
+        wants_rights = self.cloud.mode == "on-request" or self.external_fetch
         if wants_rights and self.token_secret is None:
-            errors.append(
-                "rights (cloud, external_fetch, abliterated_model) require token_secret"
-            )
+            errors.append("rights (cloud, external_fetch) require token_secret")
         if len(set(self.may_enable)) != len(self.may_enable):
             errors.append("may_enable contains duplicates")
         if self.toolguard.mode == "off" and (self.stages.toolguard or "toolguard" in self.may_enable):
@@ -449,20 +442,14 @@ class PolicyConfig(_Model):
     #: Cloud model names that are not listed by any client but must still never be reachable
     #: through the ``model`` field without an escalation path (DESIGN.md (d), rule 2).
     cloud_models: tuple[ModelName, ...] = ()
-    #: Model names that need the abliterated-model right (and a token).
-    abliterated_models: tuple[ModelName, ...] = DEFAULT_ABLITERATED_MODELS
 
     @model_validator(mode="after")
     def _model_catalogue(self) -> PolicyConfig:
         errors: list[str] = []
-        for label, names in (("cloud_models", self.cloud_models), ("abliterated_models", self.abliterated_models)):
-            if len(set(names)) != len(names):
-                errors.append(f"{label} contains duplicates")
-            if any(is_raw_model(name) for name in names):
-                errors.append(f"{label} must not contain pass-through names ('{RAW_MODEL_PREFIX}*')")
-        clash = self.cloud_model_names() & set(self.abliterated_models)
-        if clash:
-            errors.append("a model cannot be both cloud and abliterated: " + ", ".join(sorted(clash)))
+        if len(set(self.cloud_models)) != len(self.cloud_models):
+            errors.append("cloud_models contains duplicates")
+        if any(is_raw_model(name) for name in self.cloud_models):
+            errors.append(f"cloud_models must not contain pass-through names ('{RAW_MODEL_PREFIX}*')")
         if errors:
             raise ValueError("; ".join(errors))
         return self
@@ -476,9 +463,6 @@ class PolicyConfig(_Model):
 
     def is_cloud_model(self, name: str | None) -> bool:
         return name is not None and name in self.cloud_model_names()
-
-    def is_abliterated_model(self, name: str | None) -> bool:
-        return name is not None and name in self.abliterated_models
 
     @model_validator(mode="before")
     @classmethod

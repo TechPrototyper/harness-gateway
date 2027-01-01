@@ -83,8 +83,6 @@ def test_a_judge_config_needs_a_local_target_and_a_named_model(cloud):
     with pytest.raises(Exception, match="lokal|global|Richter"):
         vf_env.LocalJudgeConfig(base_url=cloud, model="gpu-a")
     with pytest.raises(Exception):
-        vf_env.LocalJudgeConfig(base_url="http://127.0.0.1:8080/v1", model="abl-model")
-    with pytest.raises(Exception):
         vf_env.LocalJudgeConfig(base_url="http://127.0.0.1:18104/v1", model="gpu-a")
     with pytest.raises(Exception):
         vf_env.LocalJudgeConfig(base_url="http://127.0.0.1:8080/v1", model="gpu-a", api_key_var="PRIME_API_KEY")

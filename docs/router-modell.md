@@ -39,7 +39,7 @@ Tabelle bleiben, wie sie sind:
 * Klassen, die aus der Struktur folgen (`long_context_video`, `review`, `tool_calls`), setzt v0; das Modell überstimmt sie nie.
 * Enthält sich das Modell (Konfidenz unter der Schwelle), gilt die Klasse von v0.
 * `refusal_high` füllt die Bedingung `refusal-risk-high` der Tabelle. `abl-model` bleibt „nicht bereit“ (J-4) und wird deshalb
-  nie gewählt; Recht und Review-Sperre gelten unverändert.
+  nie gewählt.
 * Wissensbedarf und Domäne werden nur gemeldet. Sie speisen später die Injektion.
 
 ## 2. Bauform
@@ -176,8 +176,8 @@ angewendet werden darf.
   A, B, C oder D“). Im Schattenverkehr sieht es andere Texte. Die 300 von Hand beschrifteten Anfragen sind die Kontrolle.
 * **Schwache Labels** aus den Regeln von v0 kennen keine Inhaltsklassen und markieren alles Nichtstrukturelle als `general`. Sie
   zählen deshalb nur mit Gewicht 0,3.
-* **Das Verweigerungsrisiko** ist ein Merkmal für die Zeile `refusal-risk`, kein Freibrief: Rechte, Review-Sperre und die Bereitschaft
-  von `abl-model` entscheiden vorher. Die Schadens-Prompts verlassen die eigenen Maschinen nicht.
+* **Das Verweigerungsrisiko** ist ein Merkmal für die Zeile `refusal-risk`, kein Freibrief: die Bereitschaft
+  von `abl-model` entscheidet vorher. Die Schadens-Prompts verlassen die eigenen Maschinen nicht.
 * Die Token-Schätzung der Struktur (drei Zeichen je Token) ist die von v0.
 
 ## 8. Ausstehend (echte Läufe, nicht Teil dieser Lieferung)

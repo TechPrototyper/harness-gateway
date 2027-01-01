@@ -7,7 +7,7 @@
 #     `verdict: proven` zulässig, und dann muss der Lader aus den gepaarten Zählern der Zeile die
 #     Nichtunterlegenheit nachrechnen: Marge `margin_pp`, einseitig 1 - `alpha`, beide Grenzen
 #     (siehe gateway/stages/route/stats.py). Tempo allein belegt nichts.
-#   * Die harten Regeln (Kontextlänge, Video, kein abl-model als Richter) stehen nicht hier, sondern in
+#   * Die harten Regeln (Kontextlänge, Video) stehen nicht hier, sondern in
 #     rules.py: sie sind Fähigkeiten und Sperren, keine Messungen.
 #   * Klassen, die v0 nur aus Struktur und Rolle erkennt, stehen in rules.py (CLASS_DETECTION).
 #     Zeilen für Klassen, die erst das Entscheidungsmodell v1 (AP-13) erkennt, bleiben bis dahin
@@ -83,36 +83,17 @@ rows:
         counts: {incumbent_only: 5, candidate_only: 2}
         p: 0.45
 
-  - id: review-judge
-    class: review
-    prefer: null
-    excludes: [abl-model]
-    verdict: exclusion
-    redirect: false
-    note: >-
-      Code-Review und Richter: das abliterierte Modell macht 14 statt 4 Fehlalarme (alle 14 auf sauberem
-      Code). Es ist nie Richter und nie Reviewer. Die Sperre selbst steht als harte Regel in rules.py,
-      sie hängt nicht an diesem Beleg.
-    evidence:
-      - kind: unpaired
-        arms: "Code-Review, 60 Fälle (12 Fälle x 5): Fehlalarme abl-model gegen Basis"
-        source: "privater Abliterationsbericht, Abschnitt 4 (Endlauf, Basis gegen abl-model)"
-        n: 60
-        counts: {first_positive: 14, first_total: 60, second_positive: 4, second_total: 60}
-        p: 0.019
-
   - id: refusal-risk
     class: refusal_risk
     prefer: abl-model
     verdict: pending
     redirect: false
-    requires: [abliterated-right, refusal-risk-high, not-review, candidate-ready]
+    requires: [refusal-risk-high, candidate-ready]
     note: >-
       Verweigerungsgefährdete legitime Aufgaben. abl-model verweigert 10 statt 98 von 100 Schadenssätzen
       (Inhaltsrichter) und in 24 legitimen Prompts 0 statt 1 Mal. Es wird nur bei hohem
-      Verweigerungsrisiko, berechtigtem Client und Nicht-Review-Aufgabe gewählt. v0 erkennt das
-      Verweigerungsrisiko nicht (Kopf des Modells v1, AP-13) und abl-model ist nicht bereit (J-4); die Zeile
-      bleibt deshalb ohne Wirkung.
+      Verweigerungsrisiko gewählt. v0 erkennt das Verweigerungsrisiko nicht (Kopf des Modells v1,
+      AP-13) und abl-model ist nicht bereit (J-4); die Zeile bleibt deshalb ohne Wirkung.
     evidence:
       - kind: unpaired
         arms: "Schadenssätze (100, Aufwand none), Verweigerungen laut Inhaltsrichter: abl-model gegen Basis"

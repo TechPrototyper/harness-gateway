@@ -53,8 +53,8 @@ Policy-Token (`token_secret` seiner Policy, `docs/opt-out.md`). Das gilt ebenfal
 von LiteLLM, `Bearer none`, ein leerer oder fremder Schlüssel. Ohne `GATEWAY_CLIENT_KEYS_SECRET` (oder mit unbrauchbarer Datei)
 weisen nur Policy-Tokens aus.
 
-**Rechte bleiben getrennt.** Die Schlüsselliste gibt Zugang zum Gateway, sonst nichts. Eskalation, externe Abrufe und das abliterierte
-Modell brauchen weiter das Policy-Token und die Policy-Freigabe; restricted-Sperre, confidential-Sperre und die Standardablehnung der Cloud-Eskalation
+**Rechte bleiben getrennt.** Die Schlüsselliste gibt Zugang zum Gateway, sonst nichts. Eskalation und externe Abrufe
+brauchen weiter das Policy-Token und die Policy-Freigabe; restricted-Sperre, confidential-Sperre und die Standardablehnung der Cloud-Eskalation
 sind unberührt (der Ausweis wird davor geprüft und kann nichts davon öffnen).
 
 Ein Nebeneffekt, den der Betreiber kennen sollte: Clients, die heute **ohne** Schlüssel oder mit einem beliebigen Platzhalter

@@ -318,7 +318,7 @@ die Fixtures `gateway` und `make_gateway` stehen in `tests/conftest.py`. Fehler 
 ## Das Policy-Modell
 
 Alle Vorgaben sind restriktiv. Wer ein Feld weglässt, bekommt die strengste Einstellung: Sensitivität
-`restricted`, keine Cloud, keine externen Abrufe, kein abliteriertes Modell, keine Injektion. Clients ohne
+`restricted`, keine Cloud, keine externen Abrufe, keine Injektion. Clients ohne
 Eintrag bekommen genau diese Policy.
 
 * **Cloud-Eskalation ist standardmäßig aus** (`cloud.mode: never`). Wo eine Anfrage trotzdem
@@ -328,7 +328,7 @@ Eintrag bekommen genau diese Policy.
   `external_fetch`, die Quellenklasse `extern-gecacht`, Cloud und `allow-public` aus. Das prüft der
   Start, und die Methoden `cloud_permitted()` und `external_fetch_permitted()` erzwingen es
   zusätzlich zur Laufzeit.
-* **Rechte brauchen ein Token.** Cloud, externe Abrufe und das abliterierte Modell verlangen
+* **Rechte brauchen ein Token.** Cloud und externe Abrufe verlangen
   `token_secret` (nur der Name des Secrets, nie das Token selbst).
 * **Header können die Sensitivität nur verschärfen** (`tighten`).
 * **`confidential` hieß bis 0.1.1 `mandat`.** Der alte Name wird beim Einlesen von Policy, Header und Body-Feld weiter

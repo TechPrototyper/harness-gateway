@@ -1,7 +1,7 @@
 """Client tokens (DESIGN.md (b), "Authentifizierung").
 
 ``X-Inference-Client-Id`` is telemetry: it only selects the default policy. *Rights* (cloud
-escalation, external fetches, abliterated model) need a client token that the gateway checks
+escalation, external fetches) need a client token that the gateway checks
 itself. The token lives in a file named after the policy's ``token_secret``, inside the
 secrets directory (``~/.config/harness-gateway/secrets`` by default, a mounted Kubernetes secret in the
 cluster). The policy never contains the token, only the secret's name.

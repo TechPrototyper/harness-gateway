@@ -29,7 +29,6 @@ from gateway.stages.route.rules import (
     CONTEXT_RESERVE_TOKENS,
     DEFAULT_CANDIDATES,
     DEFAULT_ROLES,
-    Rights,
     RouteConfig,
     StaticReadiness,
     StickyRecord,
@@ -335,24 +334,14 @@ def test_the_forced_choice_is_not_made_when_the_replacement_is_down():
     assert d.chosen is None and d.rule == "no_candidate"
 
 
-def test_the_abliterated_model_is_never_judge_or_reviewer():
-    right = Rights(abliterated=True)
-    for role in ("local-judge", "local-review"):
-        d = decide(feats(model=role), table=TABLE, readiness=ALL_READY, rights=right)
-        assert d.chosen == "gpu-a" and d.excluded["abl-model"] in ("review", "no_right", "not_ready")
-    # even where everything else invites it: ready, entitled, the class it is meant for
-    d = decide(feats(model="local-judge"), table=TABLE, readiness=ALL_READY, rights=right, cls_override="refusal_risk")
-    assert d.chosen != "abl-model" and d.excluded["abl-model"] == "review"
-
-
-def test_the_abliterated_model_needs_the_right_and_its_class():
+def test_q4_abl_f15_is_only_selectable_for_its_class():
     ready = StaticReadiness(default=True)
-    d = decide(feats(), table=TABLE, readiness=ready, rights=Rights(abliterated=False), cls_override="refusal_risk")
-    assert d.excluded["abl-model"] == "no_right" and d.chosen != "abl-model"
-    d = decide(feats(), table=TABLE, readiness=ready, rights=Rights(abliterated=True))
+    d = decide(feats(), table=TABLE, readiness=ready)
     assert d.excluded["abl-model"] == "class"
-    # the shipped readiness keeps it out as well (J-4)
-    assert decide(feats(), table=TABLE, rights=Rights(abliterated=True)).excluded["abl-model"] == "not_ready"
+    d = decide(feats(), table=TABLE, readiness=ready, cls_override="refusal_risk")
+    assert "abl-model" not in d.excluded
+    # the shipped readiness keeps it out (J-4)
+    assert decide(feats(), table=TABLE).excluded["abl-model"] == "not_ready"
 
 
 def test_a_judge_does_not_come_from_the_authors_family_when_another_is_available():
@@ -377,8 +366,8 @@ def test_a_candidate_that_is_not_ready_is_never_chosen():
         {}, {"tokens_est": 300_000}, {"tokens_est": 900_000}, {"videos": 1}, {"tools": 2},
         {"response_format": "json_object"}, {"code_share": 0.6}, {"videos": 1, "tokens_est": 300_000},
     ]
-    for table, role, shape, mask, abl in itertools.product(
-        tables, roles, shapes, itertools.product([True, False], repeat=3), [True, False]
+    for table, role, shape, mask in itertools.product(
+        tables, roles, shapes, itertools.product([True, False], repeat=3)
     ):
         ready = dict(zip(names, mask))
         for sticky_model in (None, *names):
@@ -386,7 +375,7 @@ def test_a_candidate_that_is_not_ready_is_never_chosen():
             for cls in (None, "refusal_risk"):
                 d = decide(
                     feats(model=role, **shape), table=table, readiness=StaticReadiness(ready),
-                    rights=Rights(abliterated=abl), sticky=sticky, cls_override=cls,
+                    sticky=sticky, cls_override=cls,
                 )
                 if d.scope == "routed":
                     assert d.chosen is None or ready[d.chosen], (role, shape, ready, sticky_model, d)

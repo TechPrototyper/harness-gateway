@@ -1,5 +1,5 @@
 # Policy für den ersten Rollout (AP-19): Clients ohne Eintrag bekommen die strengste Policy
-# (keine Cloud-Eskalation, keine externen Abrufe, kein abliteriertes Modell, Sensitivität restricted).
+# (keine Cloud-Eskalation, keine externen Abrufe, Sensitivität restricted).
 # Client-Einträge, Stufen und Tokens folgen je Client nach eigener Freigabe, jeweils als eigene Änderung dieser Datei.
 # Mustervorlage mit allen Feldern: policy.example.yaml im Repository des Gateways.
 #
@@ -13,5 +13,3 @@ clients:
     loopguard: {mode: enforce}
   hermes-gateway:
     loopguard: {mode: enforce}
-# Kein Modell verlangt hier ein eigenes Token-Recht für abliterierte Modelle.
-abliterated_models: []

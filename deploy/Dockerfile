@@ -4,7 +4,7 @@
 # Pod, in der Pod-Spezifikation als `command` gesetzt). Bau vom Wurzelverzeichnis des Repositories aus, für einen
 # amd64-Cluster für linux/amd64 (ein arm64-Abbild stürzt dort mit `exec format error` ab):
 #
-#   docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t registry.example.internal/llm/harness-gateway:0.1.2 .
+#   docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t registry.example.internal/llm/harness-gateway:0.1.3 .
 #
 # Danach den Digest des gebauten Abbilds in deploy/example/harness-gateway/kustomization.yaml eintragen.
 #
@@ -32,7 +32,7 @@ RUN python -m venv --without-pip /opt/venv \
  && python -m pip --python /opt/venv/bin/python install --require-hashes --only-binary=:all: --no-deps -r requirements.lock
 
 FROM ${BASE_IMAGE} AS runtime
-ARG VERSION=0.1.2
+ARG VERSION=0.1.3
 LABEL org.opencontainers.image.title="harness-gateway" \
       org.opencontainers.image.description="Gateway vor LiteLLM und PII-Erkennungsdienst (ein Abbild, zwei Einstiege)" \
       org.opencontainers.image.version="${VERSION}"

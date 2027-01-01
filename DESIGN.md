@@ -42,7 +42,7 @@ Vor dem Bau der letzten Stufen sind offene Entscheidungen zu treffen (Cloud-Ziel
   ist nicht gerechtfertigt; der sichtbare Effekt auf IFEval spricht für das **Arbeitsprotokoll**, nicht für die
   Passagen. Protokoll und Wissen werden deshalb getrennte Stufen. Temperatur 0 ist nicht reproduzierbar, jeder
   Vergleich braucht einen Rauschboden. Die abliterierte Variante dominiert nur bei Verweigerungen und ist beim
-  Code-Review klar schlechter; sie darf nie Richter oder Reviewer sein. Der Tool-Wächter kostet nichts, wenn nichts
+  Code-Review klar schlechter. Der Tool-Wächter kostet nichts, wenn nichts
   schiefgeht (Mehrturn-Test: 35 von 35 mit und ohne Wächter, ohne Retry).
 * Viele Clients haben eigene Timeouts, `max_tokens` und eigene Reparaturlogik. Ein allgemeiner Agent mit Zugriff auf
   ein internes Dokumentenmanagement ist der kritische Fall für die Cloud-Eskalation; die Sperre hängt deshalb nicht nur
@@ -195,7 +195,7 @@ Alarmregeln (nur Alarm, nie automatischer Abbruch):
 - **Ort:** derselbe Namespace und Knoten wie LiteLLM, ein Replikat. Die Strecke zu LiteLLM ist knotenlokal.
 - **Netz:** NetworkPolicy mit Ausgang nur zu LiteLLM, Wissensadapter, Embedding-Dienst und NER-Dienst. **Kein Internet-Ausgang.** Damit ist „Injektionsquellen nur lokal“ keine Konvention, sondern durchgesetzt. Externe Abrufe für freigegebene Clients macht ein getrennter Abrufdienst mit eigenem Ausgang und Pflicht-Cache (AP-07).
 - **Rollout:** Surge wie bei LiteLLM. Der alte Pod nimmt nichts Neues an und lässt laufende Ströme zu Ende laufen. `terminationGracePeriodSeconds` muss dafür in Stunden bemessen sein **[E]**; der Wert ist kein Cap, weil er nur beim Rollout gilt, gehört aber in die Betriebsdoku.
-- **Authentifizierung:** `X-Inference-Client-Id` bleibt Telemetrie und wählt nur die Standard-Policy. **Rechte** (Cloud, externe Abrufe, abliteriertes Modell) verlangen ein Client-Token aus einem Kubernetes-Secret, das das Gateway selbst prüft. Unbekannte Clients bekommen die restriktivste Policy.
+- **Authentifizierung:** `X-Inference-Client-Id` bleibt Telemetrie und wählt nur die Standard-Policy. **Rechte** (Cloud, externe Abrufe) verlangen ein Client-Token aus einem Kubernetes-Secret, das das Gateway selbst prüft. Unbekannte Clients bekommen die restriktivste Policy.
 
 ---
 
@@ -296,7 +296,7 @@ Header (primär, weil jeder Client sie setzen kann und LiteLLM `x-`-Header weite
 | `X-Gateway-Sensitivity` | `public`, `intern`, `confidential`, `restricted` | kann die Einstufung nur verschärfen, nie unter die Client-Policy senken |
 | `X-Request-Id` | frei | wird übernommen, zurückgegeben und geloggt |
 | `X-Inference-Client-Id` | wie bisher | Client-Kennung für Policy-Vorauswahl und Telemetrie |
-| `Authorization: Bearer <Client-Token>` | Token aus Secret | nötig für Rechte: Eskalation, externe Abrufe, abliteriertes Modell |
+| `Authorization: Bearer <Client-Token>` | Token aus Secret | nötig für Rechte: Eskalation, externe Abrufe |
 
 Body-Feld mit gleicher Bedeutung, für Clients, die leichter den Body erweitern (OpenAI-SDK: `extra_body={"gateway": {...}}`):
 
@@ -358,8 +358,7 @@ Die Namen sind so gewählt, dass sie auch funktionieren, wenn Logik hinter LiteL
 | Kandidat nicht bereit oder per Flag gesperrt | Kandidat entfällt |
 | Prompt-Token über 262 144 minus Reserve | nur gpu-a (860k) |
 | Video-Eingabe | nur gpu-a |
-| Rolle `local-judge` oder Review | nie `abl-model`; Richter nie aus derselben Modellfamilie wie der Autor, soweit eine zweite Familie bereitsteht |
-| Client ohne Recht auf das abliterierte Modell | `abl-model` entfällt |
+| Rolle `local-judge` oder Review | Richter nie aus derselben Modellfamilie wie der Autor, soweit eine zweite Familie bereitsteht |
 | Sitzung hat schon ein Modell | bleibt |
 
 ### Stufe 2: Dominanztabelle
@@ -372,8 +371,7 @@ Aus den gepaarten Evals, fortgeschrieben mit jedem neuen Lauf. Stand heute:
 | Naturwissenschaftliches Schließen | GPQA 88,4 % gegen 83,8 %, p=0,093; mit Injektion p=0,035 | GPU-B |
 | Funktions-Code, kurze Aufgaben | HumanEval+ kein Unterschied (p=0,45); Gesamtlaufzeit 296 s gegen 9,4 h (bei GPU-B drei Runaways eingerechnet), bei GPU-A keine Runaways | gpu-a, sobald die Coder-Projektläufe die Nichtunterlegenheit auch für große Aufgaben stützen |
 | Sehr langer Kontext, Video | harte Regel | gpu-a |
-| Code-Review, Richter | abl-model: 14 gegen 4 Fehlalarme | nie abl-model |
-| Verweigerungsgefährdete legitime Aufgaben | abl-model: 0 gegen 1 Verweigerung in 24 legitimen Prompts; Schadenssätze 10 gegen 98 | abl-model nur bei hohem Verweigerungsrisiko, berechtigtem Client und Nicht-Review-Aufgabe |
+| Verweigerungsgefährdete legitime Aufgaben | abl-model: 0 gegen 1 Verweigerung in 24 legitimen Prompts; Schadenssätze 10 gegen 98 | abl-model nur bei hohem Verweigerungsrisiko |
 | Tool-Aufrufe | r13 mit und ohne Wächter 35 von 35 | kein Unterschied belegt; Amtsinhaber |
 
 Die Tabelle ist eine versionierte Datei (`route/dominance.yaml`) mit Quelle, n und p-Wert je Zeile. Eine Zeile ohne Beleg gibt es nicht.
@@ -682,7 +680,6 @@ mit pytest-Tests, die ohne Cluster und ohne Netz laufen.
 | J-7 | State-Speicher: neues kleines Volume, `emptyDir` (zustandstolerant) oder vorhandene Datenbank? | Start mit `emptyDir` |
 | J-8 | SSE-Heartbeat standardmäßig an? | an, je Client abschaltbar, nach Verträglichkeitstest |
 | J-9 | Marge der Nichtunterlegenheit für Umleitungen weg von GPU-B | 1 Prozentpunkt, einseitig 95 % |
-| J-10 | Abliteriertes Modell: für welche Clients und Rollen zulässig? | nur mit Token, nie Richter oder Review |
 | J-11 | Welche Clients gelten als nicht sensibel und dürfen externe Abrufe auslösen? | nur Eval und `manual`, mit Token |
 | J-12 | Betreiber-Filter des alten Proxys für Wikipedia-Artikel in den Wissensadapter übernehmen? | Entscheidung des Nutzers; kein Teil des Gateway-Kerns |
 | J-13 | Volltext-Speicherung von Schattenverkehr für Router-Training: für welche Clients, wie lange? | nur nicht sensible Clients, 30 Tage, lokal verschlüsselt |

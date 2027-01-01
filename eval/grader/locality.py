@@ -2,13 +2,12 @@
 
 ``ensure_local_url`` lässt nur Adressen zu, die nicht global routbar sind (Loopback, privates Netz, Link-Local, geteilter
 Adressraum wie Tailscale). Ein Hostname gilt nur, wenn **alle** seine Auflösungen lokal sind; schlägt die Auflösung fehl,
-wird abgelehnt. ``ensure_judge_model`` verbietet leere Namen und abliterierte Modelle (DESIGN.md: nie Richter oder Review).
+wird abgelehnt. ``ensure_judge_model`` verbietet leere Namen.
 """
 
 from __future__ import annotations
 
 import ipaddress
-import re
 import socket
 from collections.abc import Callable
 from urllib.parse import urlsplit
@@ -67,13 +66,8 @@ def ensure_local_url(url: str, *, resolver: Resolver | None = None) -> str:
     return url
 
 
-_ABLITERATED = re.compile(r"(^|[-_/])abl([-_]|$)")
-
-
 def ensure_judge_model(model: str | None) -> str:
-    """Der Modellname muss gesetzt sein (kein Standardwert eines Anbieters) und darf kein abliteriertes Modell sein."""
+    """Der Modellname muss gesetzt sein (kein Standardwert eines Anbieters)."""
     if not model or not model.strip():
         raise NotLocal("Richter-Modell muss ausdrücklich benannt sein")
-    if _ABLITERATED.search(model.lower()):
-        raise NotLocal("abliterierte Modelle sind nie Richter")
     return model

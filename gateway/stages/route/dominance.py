@@ -36,9 +36,9 @@ CLASSES: Final[tuple[str, ...]] = (
     "general",
 )
 
-#: Conditions a redirect row may demand. The first four are evaluated per request by the router;
+#: Conditions a redirect row may demand. The first two are evaluated per request by the router;
 #: ``coder-project-runs`` is a note for people and keeps a row from becoming ``proven``.
-EVALUATED_REQUIREMENTS: Final = frozenset({"abliterated-right", "refusal-risk-high", "not-review", "candidate-ready"})
+EVALUATED_REQUIREMENTS: Final = frozenset({"refusal-risk-high", "candidate-ready"})
 DOCUMENTARY_REQUIREMENTS: Final = frozenset({"coder-project-runs"})
 
 Verdict = Literal["incumbent", "pending", "proven", "exclusion", "no_difference"]

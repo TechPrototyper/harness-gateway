@@ -1,6 +1,6 @@
 """Router cascade (DESIGN.md (e)): hard rules, then the dominance table, then abstention.
 
-``decide`` is a pure function. It reads the structural features, the client's rights, the
+``decide`` is a pure function. It reads the structural features, the
 readiness of the candidates and the session's stickiness record, and returns a ``Decision``.
 It never touches a model name; applying a decision is not part of this package version (see
 ``shadow.py``).
@@ -9,8 +9,7 @@ The cascade, in order:
 
 1. **Scope.** An explicitly named model is respected (``explicit``); only ``auto`` and the known
    roles are routed. Everything else is out of scope (embeddings, transcription, new names).
-2. **Hard rules (stage 1).** A candidate drops out if it is not ready, if the client lacks the
-   right to it, if it would be judge or reviewer while being the abliterated model, if the
+2. **Hard rules (stage 1).** A candidate drops out if it is not ready, if the
    prompt does not fit its context (estimated tokens over the limit minus a reserve), if the
    request carries a video and it cannot take one, if a table row excludes it for the class, or
    if it may only be chosen for another class (``abl-model`` for ``refusal_risk``). A judge is
@@ -61,10 +60,10 @@ CONTEXT_RESERVE_TOKENS: Final = 16_384
 
 #: Reasons that make a replacement necessary rather than merely unavailable: the incumbent cannot serve
 #: the request (capability) or must not (a judge from the author's family). Everything else
-#: (not ready, no right) leaves the fallbacks to LiteLLM.
+#: (not ready) leaves the fallbacks to LiteLLM.
 CAPABILITY_REASONS: Final = frozenset({"context", "video"})
 FORCING_REASONS: Final = CAPABILITY_REASONS | {"author_family"}
-REASON_ORDER: Final = ("not_ready", "no_right", "review", "author_family", "context", "video", "excluded_by_row", "class")
+REASON_ORDER: Final = ("not_ready", "author_family", "context", "video", "excluded_by_row", "class")
 
 
 # --------------------------------------------------------------------------- configuration
@@ -77,7 +76,6 @@ class Candidate:
     family: str
     context_limit: int
     video: bool
-    abliterated: bool = False
     #: classes for which the router may choose this candidate on its own (None: any)
     selectable_for: frozenset[str] | None = None
 
@@ -97,7 +95,7 @@ DEFAULT_CANDIDATES: Final[tuple[Candidate, ...]] = (
     Candidate("gpu-b", "gpu-b", context_limit=262_144, video=False),
     Candidate("gpu-a", "gpu-a", context_limit=860_160, video=True),
     Candidate(
-        "abl-model", "gpu-a", context_limit=860_160, video=True, abliterated=True,
+        "abl-model", "gpu-a", context_limit=860_160, video=True,
         selectable_for=frozenset({"refusal_risk"}),
     ),
 )
@@ -112,7 +110,7 @@ DEFAULT_ROLES: Final[tuple[Role, ...]] = (
     Role("local-summary", "gpu-a"),
     Role("prosa", "gpu-a"),
 )
-#: Order in which a forced choice looks for a replacement. The abliterated model is never a fallback.
+#: Order in which a forced choice looks for a replacement. ``abl-model`` is never a fallback (it is selectable for ``refusal_risk`` only).
 FORCED_PRIORITY: Final = ("gpu-b", "gpu-a")
 
 
@@ -145,13 +143,6 @@ class StaticReadiness:
 
 
 DEFAULT_READINESS: Final = StaticReadiness({"abl-model": False})
-
-
-@dataclass(frozen=True)
-class Rights:
-    """What this request is entitled to (from the opt-out resolution)."""
-
-    abliterated: bool = False
 
 
 @dataclass(frozen=True)
@@ -209,11 +200,9 @@ def classify(features: Features, role: Role | None, config: RouteConfig, *, over
 def _reasons(
     cand: Candidate,
     features: Features,
-    role: Role | None,
     cls: str,
     config: RouteConfig,
     readiness: Readiness,
-    rights: Rights,
     table: DominanceTable,
 ) -> list[str]:
     reasons: list[str] = []
@@ -223,10 +212,6 @@ def _reasons(
         ready = False
     if not ready:
         reasons.append("not_ready")
-    if cand.abliterated and not rights.abliterated:
-        reasons.append("no_right")
-    if cand.abliterated and ((role is not None and role.review) or cls == "review"):
-        reasons.append("review")
     if features.tokens_est > cand.context_limit - config.context_reserve:
         reasons.append("context")
     if features.videos and not cand.video:
@@ -243,13 +228,11 @@ def _first_reason(reasons: list[str]) -> str:
 
 
 def _evaluated_requirements_met(
-    row: Row, *, rights: Rights, role: Role | None, cls: str, eligible: set[str], refusal_risk_high: bool
+    row: Row, *, eligible: set[str], refusal_risk_high: bool
 ) -> str | None:
     """None if every evaluated requirement holds, else the first one that does not."""
     checks = {
-        "abliterated-right": rights.abliterated,
         "refusal-risk-high": refusal_risk_high,
-        "not-review": not ((role is not None and role.review) or cls == "review"),
         "candidate-ready": row.prefer in eligible if row.prefer else False,
     }
     for name in row.requires:
@@ -264,7 +247,6 @@ def decide(
     table: DominanceTable,
     config: RouteConfig | None = None,
     readiness: Readiness = DEFAULT_READINESS,
-    rights: Rights = Rights(),
     sticky: StickyRecord | None = None,
     author_family: str | None = None,
     refusal_risk_high: bool = False,
@@ -293,7 +275,7 @@ def decide(
     all_reasons: dict[str, list[str]] = {}
     eligible: set[str] = set()
     for cand in cfg.candidates:
-        reasons = _reasons(cand, features, role, cls, cfg, readiness, rights, table)
+        reasons = _reasons(cand, features, cls, cfg, readiness, table)
         if reasons:
             all_reasons[cand.name] = reasons
             excluded[cand.name] = _first_reason(reasons)
@@ -351,9 +333,7 @@ def decide(
                     return result(incumbent, "dominance", "dominance:" + row.id, "evidence", sticky=sticky_state)
                 continue
             if row.redirect:
-                missing = _evaluated_requirements_met(
-                    row, rights=rights, role=role, cls=cls, eligible=eligible, refusal_risk_high=refusal_risk_high
-                )
+                missing = _evaluated_requirements_met(row, eligible=eligible, refusal_risk_high=refusal_risk_high)
                 if missing is None and row.prefer in eligible:
                     return result(row.prefer, "dominance", "dominance:" + row.id, "evidence", sticky=sticky_state)
                 preferred_unproven, blocked = row.prefer, missing or "candidate_not_eligible"
@@ -380,11 +360,10 @@ def choose_for_class(
     *,
     config: RouteConfig | None = None,
     readiness: Readiness = DEFAULT_READINESS,
-    rights: Rights = Rights(),
     role: str = AUTO_MODEL,
 ) -> Decision:
     """The decision for a request of known class with no structural constraints (offline replay)."""
     return decide(
         Features(parsed=True, model=role),
-        table=table, config=config, readiness=readiness, rights=rights, cls_override=cls,
+        table=table, config=config, readiness=readiness, cls_override=cls,
     )

@@ -261,7 +261,7 @@ def test_the_policy_in_the_config_map_grants_no_rights(rendered):
     assert policy.version == 1
     for name, client in policy.clients.items():
         assert not client.cloud_permitted() and not client.external_fetch_permitted(), name
-        assert client.token_secret is None and not client.abliterated_model, name
+        assert client.token_secret is None, name
     # the two agents with tools end destructive loops (docs/loop-waechter.md); everybody else only observes
     assert {n for n, c in policy.clients.items() if c.loopguard.mode == "enforce"} == {"codeagent", "hermes-gateway"}
 

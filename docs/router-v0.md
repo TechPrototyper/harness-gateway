@@ -15,7 +15,7 @@ Zeile das. Der einzige Fall, in dem die Entscheidung vom Amtsinhaber abweicht, i
 
 | Schnittstelle | Verwendung |
 |---|---|
-| `process_request` (AP-04) | liefert die `Resolution`: `stages.route` (`pinned`, `shadow`, `auto`), `session`, `client_id`, `abliterated_allowed`, `bypass` |
+| `process_request` (AP-04) | liefert die `Resolution`: `stages.route` (`pinned`, `shadow`, `auto`), `session`, `client_id`, `bypass` |
 | `Resolution.stages.route` | `pinned` und `Bypass: all` führen den Router nicht aus. `Disable: route` ebenso nicht. `Enable: route` gibt einem `pinned`-Client nur `shadow` |
 | `GatewayState.route` | die Stufe (`RouteStage`); der Transportkern ruft `observe(...)` einmal pro Chat-Anfrage, direkt nach `process_request` |
 | `X-Gateway-Applied` | `route=shadow`, wie bisher. Bei `route: auto` steht dort ebenfalls `route=shadow` (siehe unten) |
@@ -40,8 +40,6 @@ Die Entscheidung `rules.decide` ist eine reine Funktion. Reihenfolge:
    sich nicht lesen lässt, ist `unparsable`.
 2. **Harte Regeln (Stufe 1).** Ein Kandidat entfällt, wenn er
    * nicht bereit oder per Flag gesperrt ist (`not_ready`),
-   * abliteriert ist und der Client das Recht nicht hat (`no_right`),
-   * abliteriert ist und die Rolle Richter oder Review ist (`review`; nie `abl-model` als Richter),
    * der Prompt nicht passt: geschätzte Token über Kontextgrenze minus 16 384 (`context`; GPU-B 262 144,
      gpu-a 860 160),
    * ein Video im Request steckt und er keines nimmt (`video`),
@@ -51,7 +49,7 @@ Die Entscheidung `rules.decide` ist eine reine Funktion. Reihenfolge:
    Ein Richter kommt nie aus der Modellfamilie des Autors, solange eine zweite Familie bereitsteht
    (`author_family`; der Autor ist dem Gateway heute nicht bekannt, der Parameter ist vorbereitet).
 3. **Zwang.** Kann der Amtsinhaber die Anfrage nicht bedienen (Kontext, Video, Familienregel), nimmt der Router
-   den ersten tauglichen Ersatz (GPU-B, dann gpu-a; das abliterierte Modell nie als Ersatz). Das ist
+   den ersten tauglichen Ersatz (GPU-B, dann gpu-a; `abl-model` nie als Ersatz). Das ist
    `forced: true`, Grundlage `capability` bzw. `rule`, und braucht keine Tabellenzeile. Ist der Amtsinhaber nur
    **nicht bereit**, enthält sich der Router (`chosen: null`, `rule: incumbent_unavailable`) und überlässt die
    Ausweichwege dem Rollenrouter von LiteLLM. Er wählt nie einen Kandidaten, der nicht bereit ist.
@@ -107,13 +105,11 @@ Agentenläufe mit Werkzeugen nicht als `tool_calls` verdeckt. Das liefert v1; v0
 | strict-format | strict_format | gpu-b | Amtsinhaber bestätigt | IFEval strict, A gegen C: 80 gegen 38, n=541, p=0,00014 |
 | science-reasoning | science_reasoning | gpu-b | Amtsinhaber bestätigt | GPQA, A gegen C: 16 gegen 7, n=198, p=0,093; B gegen C: 17 gegen 6, p=0,035 |
 | function-code | function_code | gpu-a | offen (`pending`), keine Umleitung | HumanEval+, A gegen C: 5 gegen 2, n=164, p=0,45 |
-| review-judge | review | schließt `abl-model` aus | Ausschluss | Fehlalarme im Review 14 gegen 4 von 60, p=0,019 |
 | refusal-risk | refusal_risk | abl-model unter Bedingungen | offen, ohne Wirkung (v1, J-4) | 10 gegen 98 von 100 Schadenssätzen, 0 gegen 1 von 24 legitimen |
 | tool-calls | tool_calls | gpu-b | kein Unterschied belegt | r13 mit/ohne Wächter 35 von 35 (vergleicht den Wächter, nicht die Modelle) |
 
 Die Zeile „sehr langer Kontext, Video“ aus der Tabelle des Entwurfs steht nicht in der Datei: Sie ist eine Fähigkeit
-und keine Messung und lebt als harte Regel (Abschnitt 2). Die Sperre „nie abl-model als Richter“ ebenso: Sie hängt nicht
-am Beleg der Zeile `review-judge`.
+und keine Messung und lebt als harte Regel (Abschnitt 2).
 
 ### Wie Nichtunterlegenheit gerechnet wird (Abweichung vom Entwurf)
 

@@ -51,7 +51,6 @@ from gateway.stages.route.rules import (
     DEFAULT_READINESS,
     Decision,
     Readiness,
-    Rights,
     RouteConfig,
     StickyRecord,
     decide,
@@ -169,7 +168,6 @@ class RouteStage:
             table=self.table,
             config=self.config,
             readiness=self.readiness,
-            rights=Rights(abliterated=resolution.abliterated_allowed),
             sticky=record,
         )
         await self._write_sticky(key, decision, log, request_id)
@@ -213,8 +211,7 @@ class RouteStage:
                 table=self.table,
                 config=self.config,
                 readiness=self.readiness,
-                rights=Rights(abliterated=resolution.abliterated_allowed),
-                refusal_risk_high=prediction.refusal_high,
+                    refusal_risk_high=prediction.refusal_high,
                 cls_override=cls,
             )
             log.emit(

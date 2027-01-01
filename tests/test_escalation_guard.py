@@ -104,7 +104,7 @@ def test_the_guard_checks_the_right_again_on_its_own(escalation_gateway, cloud_s
         resolution = Resolution(
             request_id="r", client_id="mandant", known_client=True, policy=policy, authenticated=True, bypass=False,
             stages=None, session=None, sensitivity="confidential", escalation=Escalation("cloud-a"), external_fetch_allowed=False,
-            abliterated_allowed=False, raw_model=False,
+            raw_model=False,
         )
         resolution = dataclasses.replace(resolution, **changes)
         with pytest.raises(EscalationRefused) as info:

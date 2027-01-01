@@ -128,7 +128,7 @@ def test_defaults_are_restrictive():
     p = ClientPolicy()
     assert p.sensitivity == "restricted"
     assert p.cloud.mode == "never" and not p.cloud.models and not p.cloud.allow_public
-    assert p.external_fetch is False and p.abliterated_model is False
+    assert p.external_fetch is False
     assert p.token_secret is None
     assert p.stages.inject is False and p.stages.route == "pinned"
     assert not p.cloud_permitted() and not p.external_fetch_permitted()
@@ -225,7 +225,7 @@ def test_allow_public_needs_on_request():
         parse_policy_text(doc(sensitivity="intern", cloud={"allow_public": True}))
 
 
-@pytest.mark.parametrize("right", [{"external_fetch": True}, {"abliterated_model": True}])
+@pytest.mark.parametrize("right", [{"external_fetch": True}])
 def test_other_rights_need_token(right):
     with pytest.raises(PolicyError, match="token_secret"):
         parse_policy_text(doc(sensitivity="public", **right))

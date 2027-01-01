@@ -6,8 +6,7 @@ und was er nie bekommt.
 
 **Kurzfassung:** Ein Client muss nichts tun. Ohne Header und ohne Body-Feld gilt seine Policy.
 Wer die Verarbeitung des Gateways nicht will, schickt `X-Gateway-Bypass: all`. Wer einzelne
-Stufen nicht will, schaltet sie mit `X-Gateway-Disable` ab. Rechte (Cloud, externe Abrufe, das
-abliterierte Modell) gibt es nur mit Client-Token.
+Stufen nicht will, schaltet sie mit `X-Gateway-Disable` ab. Rechte (Cloud, externe Abrufe) gibt es nur mit Client-Token.
 
 ## 1. Header
 
@@ -93,7 +92,6 @@ Rechte brauchen ein Client-Token. `X-Inference-Client-Id` allein genügt nie.
 |---|---|---|
 | Cloud-Eskalation | `X-Gateway-Escalate` oder `gateway.escalate` | Policy `cloud.mode: on-request`, Modell in `cloud.models`, Sensitivität höchstens `intern`, keine Taint, Token |
 | `allow-public` | `X-Gateway-Unmaskable: allow-public` | zusätzlich `cloud.allow_public: true` |
-| abliteriertes Modell | Modellname aus `abliterated_models` (Standard `abl-model`) | Policy `abliterated_model: true`, Token |
 | externe Abrufe | über die Policy (`external_fetch`), nicht per Header | Policy, Token, Sensitivität höchstens `intern`, keine Taint |
 | Stufe einschalten | `X-Gateway-Enable` | die Stufe ist für den Client an oder steht in `may_enable` |
 
@@ -182,8 +180,7 @@ im letzten Stream-Chunk, nie in `content`:
   16 Zeichen. Eine fehlende, zu kurze oder für Gruppe oder Andere lesbare Datei gilt nie als
   Treffer: Der Client bekommt dann keine Rechte. `TokenStore.audit(policy)` listet solche Fälle
   für den Startbericht.
-* Zwei optionale Schlüssel der Policy: `abliterated_models` (Namen, die das Recht
-  `abliterated_model` brauchen, Standard `[abl-model]`) und `cloud_models` (weitere Cloud-Namen,
+* Ein optionaler Schlüssel der Policy: `cloud_models` (weitere Cloud-Namen,
   die nie über das Feld `model` erreichbar sein sollen; alle `cloud.models` der Clients zählen
   ohnehin dazu).
 * Die `X-Gateway-*`-Header sind für das Gateway bestimmt. Der Transportkern soll sie nicht an

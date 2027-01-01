@@ -590,7 +590,6 @@ class Resolution:
     escalation: Escalation | None
     #: Rights that this request actually holds (policy permits AND a valid token AND not bypass).
     external_fetch_allowed: bool
-    abliterated_allowed: bool
     #: The model field names a ``raw-*`` pass-through model.
     raw_model: bool
     #: Observations that are not errors (ignored lowering of sensitivity, suppressed escalation, ...).
@@ -779,7 +778,7 @@ def _resolve(
         escalation = None
         notes.append("escalation-suppressed-by-bypass")
 
-    # ---- the model field: cloud names need an escalation path, abliterated names need the right
+    # ---- the model field: cloud names need an escalation path
     cloud_names = config.cloud_model_names() | extra_cloud_models
     if model is not None and model in cloud_names:
         if escalation is None or escalation.model != model:
@@ -790,11 +789,6 @@ def _resolve(
             )
             refusal.escalation = True
             raise refusal
-    abliterated_right = bool(policy.abliterated_model and authenticated)
-    if config.is_abliterated_model(model) and not abliterated_right:
-        if not authenticated and policy.abliterated_model:
-            raise _forbidden("token_required", f"model '{model}' needs the abliterated-model right: send the client token")
-        raise _forbidden("right_not_granted", f"the policy of this client does not allow model '{model}'")
 
     # ---- stages
     raw = is_raw_model(model)
@@ -828,7 +822,6 @@ def _resolve(
         sensitivity=sensitivity,
         escalation=escalation,
         external_fetch_allowed=external,
-        abliterated_allowed=abliterated_right,
         raw_model=raw,
         notes=tuple(notes),
     )

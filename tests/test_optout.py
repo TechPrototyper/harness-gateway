@@ -45,7 +45,7 @@ from gateway.policy import PolicyConfig, PolicyError
 
 TOKENS = {
     "cloud-secret": "cloud-token-0123456789abcdef",
-    "abl-secret": "abl-token-0123456789abcdef",
+    "plain-secret": "plain-token-0123456789abcdef",
     "fetch-secret": "fetch-token-0123456789abcdef",
 }
 
@@ -80,7 +80,7 @@ POLICY_DOC = {
             "token_secret": "cloud-secret",
             "cloud": {"mode": "on-request", "models": ["cloud-a"], "allow_public": True},
         },
-        "abl": {"sensitivity": "intern", "token_secret": "abl-secret", "abliterated_model": True},
+        "plain": {"sensitivity": "intern", "token_secret": "plain-secret"},
         "mandant": {"sensitivity": "confidential"},
         "fetcher": {
             "sensitivity": "public",
@@ -301,10 +301,6 @@ def test_bypass_does_not_open_cloud_model_names(config, store):
     fails(config, 403, "cloud_model_without_escalation", hdr("agent", X_Gateway_Bypass="all"), model="cloud-a", store=store)
 
 
-def test_bypass_does_not_open_the_abliterated_model(config, store):
-    fails(config, 403, headers=hdr("agent", X_Gateway_Bypass="all"), model="abl-model", store=store)
-
-
 @pytest.mark.parametrize("value", ["none", "ALL ", "true", "", "1"])
 def test_bypass_value_must_be_all(config, value):
     if value.strip().lower() == "all":
@@ -506,7 +502,7 @@ def test_escalation_needs_the_token(config, store):
     headers = hdr("cloudy", X_Gateway_Escalate="cloud-a")
     assert fails(config, 403, "token_required", headers, store=store)
     fails(config, 403, "token_required", hdr("cloudy", "wrong-token-0123456789", X_Gateway_Escalate="cloud-a"), store=store)
-    fails(config, 403, "token_required", hdr("cloudy", TOKENS["abl-secret"], X_Gateway_Escalate="cloud-a"), store=store)
+    fails(config, 403, "token_required", hdr("cloudy", TOKENS["plain-secret"], X_Gateway_Escalate="cloud-a"), store=store)
     fails(config, 403, "token_required", headers, store=None)  # no store configured: nobody holds a token
     res = resolve(config, hdr("cloudy", TOKENS["cloud-secret"], X_Gateway_Escalate="cloud-a"), store=store)
     assert res.authenticated and res.escalation.model == "cloud-a"
@@ -519,10 +515,6 @@ def test_escalation_through_the_body_field_needs_the_token_too(config, store):
     assert res.escalation.model == "cloud-a"
 
 
-def test_a_token_of_another_client_does_not_help(config, store):
-    fails(config, 403, "token_required", hdr("abl", TOKENS["cloud-secret"]), model="abl-model", store=store)
-
-
 def test_default_means_the_first_model_of_the_policy(config, store):
     res = resolve(config, hdr("cloudy", TOKENS["cloud-secret"], X_Gateway_Escalate="default"), store=store)
     assert res.escalation.model == "cloud-a"
@@ -533,7 +525,7 @@ def test_a_model_outside_the_policy_list_is_refused(config, store):
 
 
 def test_a_client_without_the_cloud_right_is_refused_even_with_a_token(config, store):
-    fails(config, 403, "right_not_granted", hdr("abl", TOKENS["abl-secret"], X_Gateway_Escalate="default"), store=store)
+    fails(config, 403, "right_not_granted", hdr("plain", TOKENS["plain-secret"], X_Gateway_Escalate="default"), store=store)
 
 
 def test_unknown_clients_cannot_escalate(config, store):
@@ -548,14 +540,6 @@ def test_allow_public_needs_the_policy_and_the_token(config, store):
     fails(config, 403, "right_not_granted", hdr("cloudy", TOKENS["cloud-secret"], X_Gateway_Escalate="default", X_Gateway_Unmaskable="allow-public"), store=store)
     # reject is always allowed together with an escalation right
     assert resolve(config, hdr("cloudy", TOKENS["cloud-secret"], X_Gateway_Escalate="default", X_Gateway_Unmaskable="reject"), store=store).escalation
-
-
-def test_the_abliterated_model_needs_the_token_and_the_policy(config, store):
-    fails(config, 403, "token_required", hdr("abl"), model="abl-model", store=store)
-    fails(config, 403, "right_not_granted", hdr("agent", TOKENS["abl-secret"]), model="abl-model", store=store)
-    res = resolve(config, hdr("abl", TOKENS["abl-secret"]), model="abl-model", store=store)
-    assert res.abliterated_allowed
-    assert resolve(config, hdr("abl"), model="local-main", store=store).abliterated_allowed is False
 
 
 def test_external_fetch_is_a_right_that_needs_the_token(config, store):
@@ -882,11 +866,11 @@ def test_token_store_picks_up_a_rotated_secret(secrets_dir, store):
 
 def test_token_store_audit(config, secrets_dir, store):
     assert store.audit(config) == []
-    (secrets_dir / "abl-secret").unlink()
+    (secrets_dir / "plain-secret").unlink()
     (secrets_dir / "fetch-secret").chmod(0o640)
     problems = store.audit(config)
     assert len(problems) == 2
-    assert any(p.startswith("abl-secret:") for p in problems)
+    assert any(p.startswith("plain-secret:") for p in problems)
     assert any(p.startswith("fetch-secret:") and "group or others" in p for p in problems)
     assert store.audit(["cloud-secret", "nothing"]) == ["nothing: secret file not found or not readable"]
 
@@ -909,10 +893,7 @@ def test_policy_catalogue_validation():
     def parse(**top):
         return parse_policy_text(yaml.safe_dump({"version": 1, **top}))
 
-    assert parse().abliterated_models == ("abl-model",)
-    assert parse(abliterated_models=[]).abliterated_models == ()
-    with pytest.raises(PolicyError, match="both cloud and abliterated"):
-        parse(cloud_models=["m1"], abliterated_models=["m1"])
+    assert parse().cloud_models == ()
     with pytest.raises(PolicyError, match="duplicates"):
         parse(cloud_models=["m1", "m1"])
     with pytest.raises(PolicyError, match="pass-through"):
@@ -924,10 +905,9 @@ def test_policy_catalogue_validation():
 def test_cloud_names_are_collected_from_all_clients(config):
     assert config.cloud_model_names() == {"cloud-a", "cloud-b", "cloud-z"}
     assert config.is_cloud_model("cloud-b") and not config.is_cloud_model("local-main")
-    assert config.is_abliterated_model("abl-model") and not config.is_abliterated_model(None)
 
 
 def test_example_policy_still_validates(example_policy_path):
     from gateway.config import load_policy_file
 
-    assert load_policy_file(example_policy_path).abliterated_models == ("abl-model",)
+    assert load_policy_file(example_policy_path).version == 1

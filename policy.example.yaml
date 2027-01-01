@@ -3,7 +3,7 @@
 # Grundsätze
 #  - Alle Vorgaben sind restriktiv: Wer ein Feld weglässt, bekommt die strengste Einstellung.
 #  - Clients ohne Eintrag (oder ohne X-Inference-Client-Id) bekommen die strengste Policy:
-#    keine Cloud-Eskalation, keine externen Abrufe, kein abliteriertes Modell, Sensitivität "restricted".
+#    keine Cloud-Eskalation, keine externen Abrufe, Sensitivität "restricted".
 #  - Cloud-Eskalation ist standardmäßig aus (cloud.mode: never). Ohne Entscheidung J-2
 #    (Cloud-Ziel) bleibt es überall dabei.
 #  - Nicht konfigurierbar sind Transportkern, Logging ohne Inhalte, restricted-Sperre und
@@ -26,10 +26,8 @@
 version: 1
 
 # Modellkatalog (optional, hier mit den Standardwerten)
-#  - abliterated_models: Modellnamen, die das Recht "abliterated_model" und ein Token brauchen.
 #  - cloud_models: weitere Cloud-Namen, die nie über das Feld "model" erreichbar sein dürfen.
 #    Alle cloud.models der Clients gelten ohnehin als Cloud-Namen.
-# abliterated_models: [abl-model]
 # cloud_models: []
 
 clients:
